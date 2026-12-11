@@ -145,6 +145,14 @@ describe('the week page', () => {
         })
           .expect(Locator.text(' free'))
           .toHaveCount(2)
+          .expect(Locator.text('Overnight travel'))
+          .toHaveCount(2)
+          .expect(Locator.text('00:00', { exact: true }))
+          .toExist()
+          .expect(Locator.text('2 hr', { exact: true }))
+          .toExist()
+          .expect(Locator.text('8 hr', { exact: true }))
+          .toExist()
           .expect(Locator.text('1 hr', { exact: true }))
           .toExist()
           .expect(Locator.text('08:00', { exact: true }))
@@ -155,6 +163,37 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('13 hr 45 min free'))
           .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('clips a carry-in to the first local day and excludes its midnight end on the next day', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            now: at('2026-03-08T07:00'),
+            blocks: [],
+            events: [
+              {
+                id: EventId.make('travel'),
+                title: 'Travel',
+                ...span('2026-03-07T22:00', '2026-03-09T00:00'),
+              },
+            ],
+          },
+          refreshing: false,
+          problem: null,
+        })
+          .expect(Locator.text('Travel'))
+          .toHaveCount(1)
+          .expect(Locator.text('00:00', { exact: true }))
+          .toExist()
+          .expect(Locator.text('23 hr', { exact: true }))
+          .toExist()
+          .expect(Locator.text('Nothing planned.'))
+          .toHaveCount(6)
       })
     ).resolves.toBeUndefined()
   })

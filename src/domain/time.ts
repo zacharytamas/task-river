@@ -37,6 +37,9 @@ export const wallClock = (
     Option.map(DateTime.toUtc)
   )
 
+export const midnight = (day: LocalDate) =>
+  Option.getOrThrow(wallClock(`${day}T00:00:00`))
+
 /** The span between two local clock times on `day`, e.g. `window(d, '06:00', '23:00')`. */
 export const window = (day: LocalDate, from: string, to: string): Interval => ({
   start: Option.getOrThrow(wallClock(`${day}T${from}:00`)),

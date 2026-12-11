@@ -6,7 +6,7 @@ import type { AgendaBlock, AgendaEvent, Latest } from '#agenda.ts'
 import type { ActionId } from '#domain/omnifocus.ts'
 import { dayWindow, planningDays } from '#domain/plan.ts'
 import { usableOpenings } from '#domain/pressure.ts'
-import { byStart, localDate } from '#domain/time.ts'
+import { addDays, byStart, midnight } from '#domain/time.ts'
 import type { LocalDate } from '#domain/time.ts'
 import type { TaskMessage } from '#ui/complete-task.ts'
 import { Day } from '#ui/components/day.ts'
@@ -17,7 +17,20 @@ const itemsForDay = (
   now: DateTime.Utc,
   items: readonly (AgendaBlock | AgendaEvent)[]
 ) => {
-  const bookings = items.filter((item) => localDate(item.start) === day)
+  const from = midnight(day)
+  const until = midnight(addDays(day, 1))
+  const bookings = items
+    .filter(
+      (item) =>
+        DateTime.Order(item.start, until) < 0 &&
+        (DateTime.Order(item.start, from) >= 0 ||
+          DateTime.Order(item.end, from) > 0)
+    )
+    .map((item) => ({
+      ...item,
+      start: DateTime.max(item.start, from),
+      end: DateTime.min(item.end, until),
+    }))
   const [first] = bookings
   const last = bookings.at(-1)
   if (!first || !last) {
@@ -29,8 +42,7 @@ const itemsForDay = (
   if (DateTime.Order(start, end) >= 0) {
     return bookings
   }
-  // A commitment that started yesterday can still cover today's gaps.
-  const gaps = usableOpenings({ start, end }, items)
+  const gaps = usableOpenings({ start, end }, bookings)
   return [...bookings, ...gaps].toSorted(byStart)
 }
 
