@@ -1,7 +1,7 @@
 // First-run live rehearsal only: no prior writes and therefore no local ownership ledger.
 import { bridge } from './bridge.ts'
 import { localDay, nextDay, instant, interval, localZone } from './time.ts'
-import { margin } from './margin.mjs'
+import { margin } from './margin.ts'
 import { river, sync } from './sync.ts'
 const read = await bridge()
 const now = Date.now() / 60000,
