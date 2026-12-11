@@ -9,9 +9,12 @@
     "test": "bun test ./scenarios.mjs ./evening-test.mjs ./demo.mjs ./ledger-test.mjs",
     "preview": "bun run.mjs",
     "lint": "oxlint",
-    "lint:fix": "oxlint --fix"
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
   },
   "devDependencies": {
+    "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2"
   }
