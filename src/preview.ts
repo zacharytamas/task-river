@@ -1,7 +1,8 @@
+import type { Interval } from './time.ts'
+
 export const DEFAULT_MINUTES = 5
 
-type Interval = [number, number]
-type Task = {
+export type Task = {
   id: string
   title: string
   minutes?: number | null
@@ -10,9 +11,9 @@ type Task = {
   after: string[]
   slots?: Interval[]
 }
-type Block = { id: string; title: string; start: number; end: number }
-type Owned = Block & { eventId: string }
-type Snapshot = {
+export type Block = { id: string; title: string; start: number; end: number }
+export type Owned = Block & { eventId: string }
+export type Snapshot = {
   now: number
   windows: Interval[]
   busy: Interval[]
@@ -22,6 +23,10 @@ type Snapshot = {
   complete: boolean
   policy?: 'direct' | 'chain'
 }
+export type Change =
+  | { kind: 'create'; id: string; block: Block }
+  | { kind: 'update'; id: string; eventId: string; block: Block }
+  | { kind: 'remove'; id: string; eventId: string }
 /** Preview placements and changes for a complete read-only scheduling snapshot. Times are epoch minutes. */
 export default function preview(s: Snapshot) {
   if (!s.complete) throw Error('Partial snapshot. No change list.')
@@ -161,7 +166,7 @@ export default function preview(s: Snapshot) {
   for (const t of candidates)
     issues.push({ id: t.id, reason: 'missing, cyclic, or unplaced prerequisite' })
   const blocks = [...placed.values()].sort((a, b) => a.start - b.start)
-  const changes: { kind: string; id: string; eventId?: string; block?: Block }[] = []
+  const changes: Change[] = []
   for (const b of blocks) {
     const e = old.get(b.id)
     if (!e) changes.push({ kind: 'create', id: b.id, block: b })
