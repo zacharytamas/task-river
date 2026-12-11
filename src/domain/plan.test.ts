@@ -419,7 +419,10 @@ describe('action groups', () => {
         action('after', { minutes: 10, predecessorIds: [id('group')] }),
       ],
     })
-    expect(result.get(id('group'))).toStrictEqual({ _tag: 'Group' })
+    expect(result.get(id('group'))).toStrictEqual({
+      _tag: 'Group',
+      finish: at('2026-12-14T08:20'),
+    })
     expect(show(result.get(id('child-2')))).toStrictEqual({
       _tag: 'Scheduled',
       block: '2026-12-14T08:10–08:20',
@@ -427,6 +430,152 @@ describe('action groups', () => {
     expect(show(result.get(id('after')))).toStrictEqual({
       _tag: 'Scheduled',
       block: '2026-12-14T08:20–08:30',
+    })
+  })
+})
+
+describe('saved reservations', () => {
+  const slot = span('2026-12-14T08:30', '2026-12-14T09:30')
+  const tomorrow = Option.some(at('2026-12-15T06:00'))
+
+  it('recomputes saved work beyond tomorrow', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [action('later')],
+      savedBlocks: new Map([
+        [id('later'), span('2026-12-17T09:00', '2026-12-17T09:05')],
+      ]),
+    })
+    expect(show(result.get(id('later')))).toMatchObject({
+      block: '2026-12-14T08:00–08:05',
+    })
+  })
+
+  it.each([
+    [
+      'deferred',
+      action('saved', { minutes: 60, effectiveDeferDate: tomorrow }),
+    ],
+    ['on hold', action('saved', { minutes: 60, predecessorIds: [id('held')] })],
+    [
+      'too early for its predecessor',
+      action('saved', { minutes: 60, predecessorIds: [id('prep')] }),
+    ],
+    ['evening', action('saved', { minutes: 60 })],
+    ['busy', action('saved', { minutes: 60 })],
+  ] as const)(
+    'releases a reservation that is %s before placing other work',
+    (why, saved) => {
+      const result = run({
+        now: MONDAY_8AM,
+        actions: [
+          action('new', { minutes: 60 }),
+          saved,
+          action('held', {
+            availability: { blocked: true, reasons: ['onHold'] },
+          }),
+          action('prep', { minutes: 45 }),
+        ],
+        savedBlocks: new Map([[id('saved'), slot]]),
+        evening: new Set(why === 'evening' ? [id('saved')] : []),
+        busy:
+          why === 'busy' ? [span('2026-12-14T09:00', '2026-12-14T10:00')] : [],
+      })
+      expect(show(result.get(id('new')))).toMatchObject({
+        block: '2026-12-14T08:00–09:00',
+      })
+    }
+  )
+
+  it('leaves a valid reservation in place even when flexible work runs out of alternatives', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('new', { minutes: 60 }),
+        action('saved', { minutes: 60 }),
+      ],
+      savedBlocks: new Map([[id('saved'), slot]]),
+      busy: [span('2026-12-14T09:30', '2026-12-21T00:00')],
+    })
+    expect(result.get(id('saved'))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: slot,
+    })
+    expect(result.get(id('new'))).toMatchObject({ reason: { _tag: 'NoSlot' } })
+  })
+})
+
+describe('blocked dependencies', () => {
+  it('separates cycles from their dependents and drops both reservations and impossible deadlines', () => {
+    const x = action('x', {
+      predecessorIds: [id('y')],
+      effectiveDueDate: Option.some(at('2026-12-14T08:15')),
+    })
+    const y = action('y', { predecessorIds: [id('x'), id('prep')] })
+    for (const cycle of [
+      [x, y],
+      [y, x],
+    ]) {
+      const result = run({
+        now: MONDAY_8AM,
+        actions: [
+          action('new', { minutes: 30 }),
+          ...cycle,
+          action('prep'),
+          action('after', { predecessorIds: [id('x')] }),
+        ],
+        savedBlocks: new Map([
+          [id('x'), span('2026-12-14T08:05', '2026-12-14T08:10')],
+          [id('after'), span('2026-12-14T08:15', '2026-12-14T08:20')],
+        ]),
+      })
+      expect(result.get(id('x'))).toMatchObject({ reason: { _tag: 'Cycle' } })
+      expect(result.get(id('after'))).toMatchObject({
+        reason: { _tag: 'WaitsOn', id: id('x') },
+      })
+      expect(show(result.get(id('new')))).toMatchObject({
+        block: '2026-12-14T08:00–08:30',
+      })
+    }
+  })
+
+  it('uses the latest release across groups, predecessors and the task itself, unless blocked indefinitely', () => {
+    const early = at('2027-01-01T08:00')
+    const late = at('2027-01-02T08:00')
+    const latest = at('2027-01-03T08:00')
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('first', { effectiveDeferDate: Option.some(early) }),
+        action('group', {
+          kind: 'actionGroup',
+          effectiveDeferDate: Option.some(late),
+        }),
+        action('held', {
+          availability: { blocked: true, reasons: ['onHold'] },
+        }),
+        action('later', { predecessorIds: [id('first'), id('group')] }),
+        action('last', {
+          predecessorIds: [id('later')],
+          effectiveDeferDate: Option.some(latest),
+        }),
+        action('blocked', { predecessorIds: [id('first'), id('held')] }),
+      ],
+    })
+    expect(result.get(id('group'))).toStrictEqual({
+      _tag: 'Waiting',
+      until: late,
+    })
+    expect(result.get(id('later'))).toStrictEqual({
+      _tag: 'Waiting',
+      until: late,
+    })
+    expect(result.get(id('last'))).toStrictEqual({
+      _tag: 'Waiting',
+      until: latest,
+    })
+    expect(result.get(id('blocked'))).toMatchObject({
+      reason: { _tag: 'WaitsOn', id: id('held') },
     })
   })
 })

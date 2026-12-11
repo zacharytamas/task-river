@@ -1,4 +1,4 @@
-import { DateTime, Option, Schema } from 'effect'
+import { DateTime, Graph, Option, Schema } from 'effect'
 
 import { ActionId } from '#domain/omnifocus.ts'
 import type { Action } from '#domain/omnifocus.ts'
@@ -53,7 +53,7 @@ export const Placement = Schema.TaggedUnion({
   Waiting: { until: Schema.DateTimeUtc },
   Unplaceable: { reason: Reason },
   /** Action groups only order their children. */
-  Group: {},
+  Group: { finish: Schema.DateTimeUtc },
 })
 export type Placement = typeof Placement.Type
 
@@ -137,7 +137,6 @@ interface Planner {
   readonly predecessors: (a: Action) => ActionId[]
   readonly windowsFor: (a: Action) => Span[]
   readonly length: (a: Action) => number
-  readonly deadline: (a: Action) => number
 }
 
 /** What the steps build up. */
@@ -166,27 +165,22 @@ const deadlines = (
     }
   }
   const known = new Map<ActionId, number>()
-  const deadline = (a: Action, visiting = new Set<ActionId>()): number => {
+  const deadline = (a: Action): number => {
     const cached = known.get(a.id)
     if (cached !== undefined) {
       return cached
     }
-    if (visiting.has(a.id)) {
-      return Infinity
-    }
-    visiting.add(a.id)
     let d = Option.match(a.effectiveDueDate, {
       onNone: () => Infinity,
       onSome: ms,
     })
     for (const s of successors.get(a.id) ?? []) {
-      d = Math.min(d, deadline(s, visiting) - length(s))
+      d = Math.min(d, deadline(s) - length(s))
     }
-    visiting.delete(a.id)
     known.set(a.id, d)
     return d
   }
-  return (a: Action) => deadline(a)
+  return deadline
 }
 
 const makePlanner = (input: PlanInput): Planner => {
@@ -215,7 +209,6 @@ const makePlanner = (input: PlanInput): Planner => {
     predecessors,
     windowsFor: (a) => (input.evening.has(a.id) ? eveningWindows : dayWindows),
     length,
-    deadline: deadlines(input.actions, predecessors, length),
   }
 }
 
@@ -259,20 +252,78 @@ const markHolds = (p: Planner, s: State) => {
   }
 }
 
+const markCycles = (p: Planner, s: State) => {
+  const pending = p.input.actions.filter((a) => !s.result.has(a.id))
+  const graph = Graph.directed<ActionId, undefined>((g) => {
+    const nodes = new Map(pending.map((a) => [a.id, Graph.addNode(g, a.id)]))
+    for (const a of pending) {
+      for (const id of p.predecessors(a)) {
+        const from = nodes.get(id)
+        const to = nodes.get(a.id)
+        if (from !== undefined && to !== undefined) {
+          Graph.addEdge(g, from, to, undefined)
+        }
+      }
+    }
+  })
+  for (const component of Graph.stronglyConnectedComponents(graph)) {
+    for (const node of component) {
+      if (component.length > 1 || Graph.hasEdge(graph, node, node)) {
+        const id = Option.getOrThrow(Graph.getNode(graph, node))
+        s.result.set(id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
+      }
+    }
+  }
+}
+
+const release = (p: Planner, a: Action) =>
+  ms(Option.getOrElse(a.effectiveDeferDate, () => p.input.now))
+
 const holdSavedBlocks = (p: Planner, s: State) => {
   const byId = new Map(p.input.actions.map((a) => [a.id, a]))
+  // Even without competing tasks, some prerequisites cannot finish in time.
+  const finishes = new Map(s.finish)
+  const floor = (a: Action): number =>
+    Math.max(p.now, release(p, a), ...p.predecessors(a).map(earliestFinish))
+  const earliestFinish = (id: ActionId): number => {
+    const known = finishes.get(id)
+    if (known !== undefined) {
+      return known
+    }
+    const a = byId.get(id)
+    if (!a || s.result.has(id)) {
+      return Infinity
+    }
+    const start = floor(a)
+    const end =
+      a.kind === 'actionGroup'
+        ? start
+        : (earliest(start, p.length(a), p.windowsFor(a), s.occupied)?.end ??
+          Infinity)
+    finishes.set(id, end)
+    return end
+  }
   for (const [id, block] of p.input.savedBlocks) {
     const a = byId.get(id)
     const b = span(block)
-    const sameLength = a !== undefined && b.end - b.start === p.length(a)
-    if (sameLength && !s.result.has(id) && b.start >= p.now) {
+    if (
+      a &&
+      !s.result.has(id) &&
+      b.start < p.stabilityEnd &&
+      b.end - b.start === p.length(a) &&
+      b.start >= floor(a) &&
+      p.windowsFor(a).some((w) => within(b, w)) &&
+      !s.occupied.some((o) => overlaps(o, b))
+    ) {
       s.held.set(id, b)
     }
   }
 }
 
+type Prioritized = Planner & { readonly deadline: (a: Action) => number }
+
 /** Earliest deadline first, then evening-only work, then OmniFocus order. */
-const byUrgency = (p: Planner) => {
+const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
   const evening = (a: Action) => Number(p.input.evening.has(a.id))
   return (a: Action, b: Action) =>
@@ -282,7 +333,7 @@ const byUrgency = (p: Planner) => {
 }
 
 const chooseSlot = (
-  p: Planner,
+  p: Prioritized,
   s: State,
   a: Action,
   floor: number
@@ -304,12 +355,11 @@ const chooseSlot = (
   const ownStands =
     own !== undefined &&
     own.start >= floor &&
-    windows.some((w) => within(own, w)) &&
     !s.occupied.some((o) => overlaps(o, own))
   if (ownStands && (onTime(own) || !onTime(pushy))) {
     return own
   }
-  if (onTime(polite)) {
+  if (due === Infinity || onTime(polite)) {
     return polite
   }
   const pushyIsEarlier =
@@ -317,29 +367,26 @@ const chooseSlot = (
   return pushyIsEarlier ? pushy : polite
 }
 
-const placementFor = (p: Planner, s: State, a: Action): Placement => {
-  const blocker = p.predecessors(a).find((id) => !s.finish.has(id))
-  if (blocker) {
-    const waiting = s.result.get(blocker)
-    return waiting?._tag === 'Waiting'
-      ? waiting
-      : { _tag: 'Unplaceable', reason: { _tag: 'WaitsOn', id: blocker } }
-  }
-  const defer = Option.match(a.effectiveDeferDate, {
-    onNone: () => p.now,
-    onSome: ms,
-  })
-  const floor = Math.max(
-    p.now,
-    defer,
-    ...p.predecessors(a).map((id) => s.finish.get(id) ?? p.now)
-  )
-  if (a.kind === 'actionGroup') {
-    s.finish.set(a.id, floor)
-    return { _tag: 'Group' }
+const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
+  let defer = release(p, a)
+  let floor = p.now
+  for (const id of p.predecessors(a)) {
+    const predecessor = s.result.get(id)
+    if (predecessor?._tag === 'Unplaceable') {
+      return { _tag: 'Unplaceable', reason: { _tag: 'WaitsOn', id } }
+    }
+    if (predecessor?._tag === 'Waiting') {
+      defer = Math.max(defer, ms(predecessor.until))
+    }
+    floor = Math.max(floor, s.finish.get(id) ?? p.now)
   }
   if (defer >= p.planningEnd) {
     return { _tag: 'Waiting', until: DateTime.makeUnsafe(defer) }
+  }
+  floor = Math.max(floor, defer)
+  if (a.kind === 'actionGroup') {
+    s.finish.set(a.id, floor)
+    return { _tag: 'Group', finish: DateTime.makeUnsafe(floor) }
   }
   const chosen = chooseSlot(p, s, a, floor)
   if (!chosen) {
@@ -362,23 +409,24 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
   }
   markActive(p, s)
   markHolds(p, s)
+  markCycles(p, s)
   holdSavedBlocks(p, s)
-  const pending = input.actions
-    .filter((a) => !s.result.has(a.id))
-    .toSorted(byUrgency(p))
-  for (;;) {
+  const pending = input.actions.filter((a) => !s.result.has(a.id))
+  const prioritized = {
+    ...p,
+    deadline: deadlines(pending, p.predecessors, p.length),
+  }
+  pending.sort(byUrgency(prioritized))
+  while (pending.length > 0) {
     const next = pending.findIndex((a) =>
       p.predecessors(a).every((id) => s.result.has(id))
     )
     const [a] = next === -1 ? [] : pending.splice(next, 1)
     if (!a) {
-      break
+      throw new Error('Unresolved cycle in the planning graph')
     }
-    s.result.set(a.id, placementFor(p, s, a))
+    s.result.set(a.id, placementFor(prioritized, s, a))
     s.held.delete(a.id)
-  }
-  for (const a of pending) {
-    s.result.set(a.id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
   }
   return s.result
 }
