@@ -6,6 +6,7 @@ import {
   STABILITY_DAYS,
   dayWindow,
   eveningWindow,
+  onStep,
   Placement,
   PLANNING_DAYS,
   plan,
@@ -89,7 +90,7 @@ const findMisses = (
   actions: readonly Action[],
   placements: Placements,
   now: number,
-  planningEnd: number
+  lastDay: LocalDate
 ): Miss[] =>
   actions.flatMap((a): Miss[] => {
     const due = Option.getOrUndefined(a.effectiveDueDate)
@@ -97,15 +98,14 @@ const findMisses = (
     if (due === undefined || placement === undefined || ms(due) < now) {
       return []
     }
-    const block = blockOf(placement)
-    if (block !== undefined) {
-      return ms(block.end) > ms(due)
-        ? [{ _tag: 'Late', id: a.id, due, finish: block.end }]
+    const finish =
+      placement._tag === 'Group' ? placement.finish : blockOf(placement)?.end
+    if (finish !== undefined) {
+      return ms(finish) > ms(due)
+        ? [{ _tag: 'Late', id: a.id, due, finish }]
         : []
     }
-    const unfinished =
-      placement._tag === 'Unplaceable' || placement._tag === 'Waiting'
-    return unfinished && ms(due) <= planningEnd
+    return localDate(due) <= lastDay
       ? [{ _tag: 'NoFinish', id: a.id, due, placement }]
       : []
   })
@@ -116,18 +116,18 @@ export const usableOpenings = (
   sorted: readonly Interval[]
 ) => {
   const gaps: Interval[] = []
-  let cursor = start
+  let cursor = onStep(ms(start))
   for (const item of sorted) {
     if (ms(item.start) >= ms(end)) {
       break
     }
-    if (ms(item.start) - ms(cursor) >= USABLE_MINUTES * MINUTE) {
-      gaps.push({ start: cursor, end: item.start })
+    if (ms(item.start) - cursor >= USABLE_MINUTES * MINUTE) {
+      gaps.push({ start: DateTime.makeUnsafe(cursor), end: item.start })
     }
-    cursor = DateTime.max(cursor, item.end)
+    cursor = Math.max(cursor, onStep(ms(item.end)))
   }
-  if (ms(end) - ms(cursor) >= USABLE_MINUTES * MINUTE) {
-    gaps.push({ start: cursor, end })
+  if (ms(end) - cursor >= USABLE_MINUTES * MINUTE) {
+    gaps.push({ start: DateTime.makeUnsafe(cursor), end })
   }
   return gaps
 }
@@ -158,17 +158,17 @@ const windowPressure = (
     .map(({ day, kind, start, end }): WindowPressure => {
       const inside = (i: Interval) =>
         ms(i.start) < ms(end) && ms(i.end) > ms(start)
-      const gaps = usableOpenings({ start, end }, occupied).map(
-        (gap) => ms(gap.end) - ms(gap.start)
+      const gaps = usableOpenings({ start, end }, occupied).map((gap) =>
+        minutes(ms(gap.end) - ms(gap.start))
       )
       const count = blocks.filter(inside).length
-      const freeMinutes = minutes(gaps.reduce((a, b) => a + b, 0))
+      const freeMinutes = gaps.reduce((a, b) => a + b, 0)
       const matters = count > 0 || needsRoom(kind)
       return {
         day,
         window: kind,
         freeMinutes,
-        largestMinutes: minutes(Math.max(0, ...gaps)),
+        largestMinutes: Math.max(0, ...gaps),
         blocks: count,
         tight: matters && freeMinutes < TIGHT_MINUTES,
       }
@@ -181,9 +181,9 @@ const pushedOut = (base: Placements, scenario: Placements) =>
       return []
     }
     const moved = blockOf(scenario.get(id))
-    const sameDay =
-      moved !== undefined && localDate(moved.start) === localDate(p.block.start)
-    return sameDay ? [] : [id]
+    const delayed =
+      moved === undefined || localDate(moved.start) > localDate(p.block.start)
+    return delayed ? [id] : []
   })
 
 const signalOf = (
@@ -209,11 +209,9 @@ export const assess = (
   base: Placements = plan(input)
 ): Pressure => {
   const now = ms(input.now)
-  const planningEnd = ms(
-    dayWindow(addDays(localDate(input.now), PLANNING_DAYS - 1)).end
-  )
+  const lastDay = addDays(localDate(input.now), PLANNING_DAYS - 1)
   const actions = new Map(input.actions.map((a) => [a.id, a]))
-  const misses = findMisses(input.actions, base, now, planningEnd)
+  const misses = findMisses(input.actions, base, now, lastDay)
 
   const noSlotReasons = [...base].flatMap(([id, p]) =>
     p._tag === 'Unplaceable' && p.reason._tag === 'NoSlot'
@@ -233,7 +231,7 @@ export const assess = (
         p._tag === 'Scheduled' &&
         actions.get(id)?.estimatedMinutes._tag === 'Missing'
     ).length,
-    misses: findMisses(input.actions, scenarioPlan, now, planningEnd).filter(
+    misses: findMisses(input.actions, scenarioPlan, now, lastDay).filter(
       (m) => !missed.has(m.id)
     ),
     pushedOut: pushedOut(base, scenarioPlan),

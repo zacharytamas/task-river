@@ -209,3 +209,65 @@ describe('the ten-minute scenario', () => {
     expect(pressure.scenario).toMatchObject({ unestimated: 0, pushedOut: [] })
   })
 })
+
+describe('pressure at schedule boundaries', () => {
+  it('does not count a scenario moving a saved task earlier as a delay', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [action('a')],
+      savedBlocks: new Map([
+        [id('a'), span('2026-12-15T09:00', '2026-12-15T09:05')],
+      ]),
+    })
+    expect(result.scenario.pushedOut).toStrictEqual([])
+    expect(result.signal).toBe('ROOM')
+  })
+
+  it('counts whole usable minutes only after the next legal start in each gap', () => {
+    const result = run({
+      now: at('2026-12-14T08:01'),
+      actions: [],
+      busy: [
+        span('2026-12-14T08:06', '2026-12-14T08:11'),
+        span('2026-12-14T08:22:45', '2026-12-14T08:23'),
+        span('2026-12-14T08:30:45', '2026-12-14T23:00'),
+      ],
+    })
+    expect(result.windows[0]).toMatchObject({
+      freeMinutes: 12,
+      largestMinutes: 7,
+    })
+  })
+
+  it('counts late group finishes without adding a group block', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('child', { minutes: 30 }),
+        action('group', {
+          kind: 'actionGroup',
+          predecessorIds: [id('child')],
+          ...due('2026-12-14T08:15'),
+        }),
+      ],
+    })
+    expect(result.signal).toBe('SLIPPING')
+    expect(result.misses).toMatchObject([
+      { id: id('group'), _tag: 'Late', finish: at('2026-12-14T08:30') },
+    ])
+    expect(result.windows[0]?.blocks).toBe(1)
+  })
+
+  it('includes unfinished deadlines through the last local day only', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('inside', { minutes: 1200, ...due('2026-12-20T23:59') }),
+        action('outside', { minutes: 1200, ...due('2026-12-21T00:00') }),
+      ],
+    })
+    expect(result.misses).toMatchObject([
+      { id: id('inside'), _tag: 'NoFinish' },
+    ])
+  })
+})

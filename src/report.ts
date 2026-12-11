@@ -82,7 +82,7 @@ const missText = (miss: Miss, title: (id: ActionId) => string) => {
 
 const tightReason = (input: ReportInput, title: (id: ActionId) => string) => {
   const { pressure } = input
-  const window = pressure.windows.find((w) => w.tight)
+  const window = pressure.windows.find((w) => w.tight && w.blocks > 0)
   if (window) {
     return `${windowName(window)} has ${duration(window.freeMinutes)} free around its work.`
   }
@@ -145,7 +145,9 @@ const scenarioLines = (input: ReportInput, title: (id: ActionId) => string) => {
     ),
   ]
   if (effects.length === 0) {
-    return [`${what}, no deadline would be missed and nothing would move.`]
+    return [
+      `${what}, no additional deadlines would be missed and no tasks would be pushed out.`,
+    ]
   }
   return [`${what}:`, ...effects.map((e) => `  ${e}`)]
 }

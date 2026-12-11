@@ -78,7 +78,7 @@ interface Span {
 const MINUTE = 60_000
 /** New blocks start on a five-minute mark. */
 const STEP = 5 * MINUTE
-const onStep = (t: number) => Math.ceil(t / STEP) * STEP
+export const onStep = (t: number) => Math.ceil(t / STEP) * STEP
 const ms = DateTime.toEpochMillis
 const span = (i: Interval): Span => ({ start: ms(i.start), end: ms(i.end) })
 const interval = (s: Span): Interval => ({
