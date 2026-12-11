@@ -4,7 +4,10 @@ Preview how remaining OmniFocus actions fit around existing Fastmail events toda
 
 ## Run
 
-Use Bun 1.4.5 or later and run `bun install`.
+Use Bun 1.4.5 or later and run `bun install`, which also points Git at the pre-commit hook in `.githooks/`. The hook runs Oxlint and Oxfmt on staged files.
+
+- `bun run lint` and `bun run lint:fix` run Oxlint.
+- `bun run fmt` formats with Oxfmt, and `bun run fmt:check` reports unformatted files.
 
 - `bun run test` runs the offline scheduling and reconciliation scenarios.
 - `bun run preview` reads the live sources with an `EXECUTOR_TOKEN` supplied by your local secret provider. Executor must be listening on `127.0.0.1:4789`. Output may include private task names; do not commit it.
