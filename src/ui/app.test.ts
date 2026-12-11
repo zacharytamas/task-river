@@ -8,11 +8,17 @@ import { describe, expect, it } from 'vitest'
 
 import type { Agenda } from '#agenda.ts'
 import { EventId } from '#domain/calendar.ts'
-import { at, id, MONDAY_8AM } from '#domain/fixtures.ts'
+import { at, id, MONDAY_8AM, span } from '#domain/fixtures.ts'
 import { AppRoute } from '#routes.ts'
 import { AppNoDeps } from '#ui/app.ts'
 import { CompleteTask, TaskMessage } from '#ui/complete-task.ts'
 import { AgendaUnavailable, GetAgenda } from '#ui/get-agenda.ts'
+
+const tuesdayEvent = (title: string, start: string, end: string) => ({
+  id: EventId.make(title),
+  title,
+  ...span(`2026-12-15T${start}`, `2026-12-15T${end}`),
+})
 
 const agenda: Agenda = {
   now: MONDAY_8AM,
@@ -76,6 +82,78 @@ describe('the week page', () => {
           .expect(Locator.text('Call the bank'))
           .toExist()
           .expect(Locator.text('no estimate'))
+          .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('shows remaining gaps between bookings, accounting for overlapping events', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            now: at('2026-12-15T08:34:30'),
+            events: [
+              tuesdayEvent('Standup', '08:00', '08:15'),
+              tuesdayEvent('Review', '09:15', '10:30'),
+              tuesdayEvent('Check-in', '09:20', '09:30'),
+              tuesdayEvent('Lunch', '11:45', '12:30'),
+              tuesdayEvent('Call', '12:34', '13:00'),
+              tuesdayEvent('Pickup', '13:05', '13:15'),
+            ],
+          },
+          refreshing: false,
+          problem: null,
+        })
+          .expect(Locator.text(' free'))
+          .toHaveCount(3)
+          .expect(Locator.text('08:35'))
+          .toExist()
+          .expect(Locator.text('25 min free'))
+          .toExist()
+          .expect(Locator.text('1 hr 15 min', { exact: true }))
+          .toExist()
+          .expect(Locator.text('10:30'))
+          .toExist()
+          .expect(Locator.text('1 hr 15 min free'))
+          .toExist()
+          .expect(Locator.text('5 min free', { exact: true }))
+          .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('keeps overnight events busy and gaps inside the planning day', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            events: [
+              {
+                id: EventId.make('travel'),
+                title: 'Overnight travel',
+                ...span('2026-12-14T22:00', '2026-12-15T08:00'),
+              },
+              tuesdayEvent('Breakfast', '06:30', '07:30'),
+              tuesdayEvent('Late call', '23:30', '23:45'),
+            ],
+          },
+          refreshing: false,
+          problem: null,
+        })
+          .expect(Locator.text(' free'))
+          .toHaveCount(2)
+          .expect(Locator.text('1 hr', { exact: true }))
+          .toExist()
+          .expect(Locator.text('08:00', { exact: true }))
+          .toExist()
+          .expect(Locator.text('1 hr free', { exact: true }))
+          .toExist()
+          .expect(Locator.text('09:15'))
+          .toExist()
+          .expect(Locator.text('13 hr 45 min free'))
           .toExist()
       })
     ).resolves.toBeUndefined()

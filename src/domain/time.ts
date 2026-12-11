@@ -14,6 +14,9 @@ export const Interval = Schema.Struct({
 })
 export type Interval = typeof Interval.Type
 
+export const byStart = (a: Interval, b: Interval) =>
+  DateTime.Order(a.start, b.start)
+
 export const localDate = (t: DateTime.DateTime): LocalDate =>
   LocalDate.make(DateTime.formatIsoDate(DateTime.setZone(t, zone)))
 

@@ -12,7 +12,7 @@ import {
   planningDays,
 } from '#domain/plan.ts'
 import type { PlanInput } from '#domain/plan.ts'
-import { addDays, LocalDate, localDate } from '#domain/time.ts'
+import { addDays, byStart, LocalDate, localDate } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
 
 /** A window with work in it is TIGHT when less usable time than this is left. */
@@ -20,7 +20,7 @@ export const TIGHT_MINUTES = 30
 /** The what-if: unestimated tasks take this long instead of the default. */
 export const SCENARIO_MINUTES = 10
 /** An opening shorter than the smallest default block can't hold any task. */
-const USABLE_MINUTES = 5
+export const USABLE_MINUTES = 5
 
 export const Signal = Schema.Literals(['ROOM', 'TIGHT', 'SLIPPING'])
 export type Signal = typeof Signal.Type
@@ -110,26 +110,26 @@ const findMisses = (
       : []
   })
 
-/** Lengths of the openings in [from, to) between `occupied` spans. */
-const openings = (from: number, to: number, occupied: Interval[]) => {
-  const sorted = occupied
-    .map((i) => ({ start: ms(i.start), end: ms(i.end) }))
-    .toSorted((a, b) => a.start - b.start)
-  const gaps: number[] = []
-  let cursor = from
-  for (const o of sorted) {
-    if (o.start > cursor) {
-      gaps.push(Math.min(o.start, to) - cursor)
-    }
-    cursor = Math.max(cursor, o.end)
-    if (cursor >= to) {
+/** Free time in a window, given bookings sorted by start time. */
+export const usableOpenings = (
+  { start, end }: Interval,
+  sorted: readonly Interval[]
+) => {
+  const gaps: Interval[] = []
+  let cursor = start
+  for (const item of sorted) {
+    if (ms(item.start) >= ms(end)) {
       break
     }
+    if (ms(item.start) - ms(cursor) >= USABLE_MINUTES * MINUTE) {
+      gaps.push({ start: cursor, end: item.start })
+    }
+    cursor = DateTime.max(cursor, item.end)
   }
-  if (cursor < to) {
-    gaps.push(to - cursor)
+  if (ms(end) - ms(cursor) >= USABLE_MINUTES * MINUTE) {
+    gaps.push({ start: cursor, end })
   }
-  return gaps.filter((g) => g >= USABLE_MINUTES * MINUTE)
+  return gaps
 }
 
 const windowPressure = (
@@ -137,25 +137,30 @@ const windowPressure = (
   placements: Placements,
   needsRoom: (kind: WindowPressure['window']) => boolean
 ) => {
-  const now = ms(input.now)
   const blocks = [...placements.values()]
     .map(blockOf)
     .filter((b) => b !== undefined)
+  const occupied = [...input.busy, ...blocks].toSorted(byStart)
   return planningDays(input.now)
     .slice(0, STABILITY_DAYS)
     .flatMap((day) =>
       (['day', 'evening'] as const).map((kind) => {
         const w = kind === 'day' ? dayWindow(day) : eveningWindow(day)
-        return { day, kind, from: Math.max(now, ms(w.start)), to: ms(w.end) }
+        return {
+          day,
+          kind,
+          start: DateTime.max(input.now, w.start),
+          end: w.end,
+        }
       })
     )
-    .filter(({ from, to }) => from < to)
-    .map(({ day, kind, from, to }): WindowPressure => {
-      const inside = (i: Interval) => ms(i.start) < to && ms(i.end) > from
-      const gaps = openings(from, to, [
-        ...input.busy.filter(inside),
-        ...blocks.filter(inside),
-      ])
+    .filter(({ start, end }) => ms(start) < ms(end))
+    .map(({ day, kind, start, end }): WindowPressure => {
+      const inside = (i: Interval) =>
+        ms(i.start) < ms(end) && ms(i.end) > ms(start)
+      const gaps = usableOpenings({ start, end }, occupied).map(
+        (gap) => ms(gap.end) - ms(gap.start)
+      )
       const count = blocks.filter(inside).length
       const freeMinutes = minutes(gaps.reduce((a, b) => a + b, 0))
       const matters = count > 0 || needsRoom(kind)
