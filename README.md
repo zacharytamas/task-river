@@ -1,23 +1,33 @@
 # Task River
 
-Preview how remaining OmniFocus actions fit around existing Fastmail events today and tomorrow. This local prototype reads both sources through Executor on the Mac. It does not write events, modify tasks, or install a timer.
+Task River shows how your remaining OmniFocus work fits around Fastmail events. It reads both through Executor on this Mac and saves the plan locally. It never edits tasks or calendar events.
 
 ## Run
 
-Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit hook in `.githooks/`, which runs Oxlint and Oxfmt on staged files, and replaces the installed tsrs with the Effect-patched build from `@effect/tsgo`.
+Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit hook in `.githooks/`, which runs `ultracite fix` on staged files, and patches tsrs with the Effect language service from `@effect/tsgo`.
 
-- `bun run lint` and `bun run lint:fix` run Oxlint.
-- `bun run fmt` formats with Oxfmt, and `bun run fmt:check` reports unformatted files.
-- `bun run typecheck` runs strict tsrs over `src/`, including Effect language service diagnostics.
-- `bun run test` runs the offline scheduling and reconciliation scenarios.
-- `bun run preview` reads the live sources with an `EXECUTOR_TOKEN` supplied by your local secret provider. Executor must be listening on `127.0.0.1:4789`. Output may include private task names; do not commit it.
+`bun run preview` prints the plan for today and tomorrow and its signal: ROOM, TIGHT, or SLIPPING. It needs `EXECUTOR_TOKEN` from your local secret provider and Executor listening on `127.0.0.1:4789`. Set `EXECUTOR_URL` to use another loopback address. The output names your tasks; do not commit it.
 
-## Scheduling rules
+Each plan is saved to `state/plan`, which Git ignores and which holds your task names. The next plan keeps that plan's blocks for today and tomorrow where they are unless a deadline needs them moved. Deleting the file is safe: the next read starts over.
 
-Daily windows are 06:00–23:00 America/New_York. `Slot/Evening` tasks must fit entirely within 18:00–23:00. Unestimated actions get five minutes. Existing events, effective defer dates, and predecessor completion times constrain placement. The margin report compares the five-minute plan with a ten-minute fallback and reports free time, new deadline misses, and tasks spilling into another day.
+- `bun run test` runs the Vitest suite.
+- `bun run typecheck` runs strict tsrs over `src/`, including Effect diagnostics.
+- `bun run check` and `bun run fix` run Ultracite (Oxlint and Oxfmt).
 
-## Before writes
+## How it plans
 
-The live preview assumes no prior scheduler writes. `src/ledger.ts` stores a unique marker in SQLite before a create. Only the first claim may send. After an interruption, a new process can bind the original event ID only when a complete lookup finds exactly one matching marker on Task River. No match is not permission to retry. `bun run test` exercises a hard process exit with a calendar fixture. The same recovery path has also been exercised against one disposable Fastmail event.
+- Blocks go between 06:00 and 23:00 America/New_York. Tasks tagged `Slot/Evening` must fit between 18:00 and 23:00.
+- A task with no estimate gets five minutes.
+- Blocks avoid timed events on every calendar. All-day events never block time.
+- A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.
+- Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first.
+- Blocks for today and tomorrow are kept from one plan to the next. The rest of the next seven days is planned fresh each time.
 
-The ledger is not yet wired into a scheduled writer. Before a real-task pilot, connect it to inventory reads across runs, handle completion and recurring occurrences, and verify locking, backoff, and narrowly scoped approvals.
+The signal is SLIPPING when the plan misses an upcoming deadline. It is TIGHT when a window with work in it has under 30 usable minutes left, when a task finds no opening, or when giving unestimated tasks ten minutes would miss a deadline or push scheduled work to another day. Otherwise it is ROOM. Work already past due is listed apart and does not change the signal.
+
+## Layout
+
+- `src/domain/`: pure planning. Schemas for OmniFocus and Fastmail data, the planner, and the pressure assessment.
+- `src/services/`: Effect services for Executor, OmniFocus, and the calendar.
+- `src/read-plan.ts` reads both sources and plans, and `src/replan.ts` plans against the saved plan and saves the new one. `src/report.ts` renders it as text, and `src/agenda.ts` as JSON.
+- `src/main.ts` is the CLI.
