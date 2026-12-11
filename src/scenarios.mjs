@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sync, river, marker } from './sync.mjs'
+import { sync, river, marker } from './sync.ts'
 const task = (id, fields = {}) => ({ id, title: id, minutes: 5, after: [], ...fields })
 const intent = (id, eventId) => ({ id, key: 'unique-' + id, eventId })
 const event = (id, start, end, fields = {}) => ({

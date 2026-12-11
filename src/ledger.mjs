@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
-import { marker, river } from './sync.mjs'
+import { marker, river } from './sync.ts'
 
 // One durable claim per task. Losing the create response never grants a second send.
 export function openLedger(path) {

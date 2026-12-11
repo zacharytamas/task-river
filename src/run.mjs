@@ -2,7 +2,7 @@
 import { bridge } from './bridge.ts'
 import { localDay, nextDay, instant, interval, localZone } from './time.ts'
 import { margin } from './margin.mjs'
-import { river, sync } from './sync.mjs'
+import { river, sync } from './sync.ts'
 const read = await bridge()
 const now = Date.now() / 60000,
   today = localDay(now),

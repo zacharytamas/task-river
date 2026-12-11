@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openLedger } from './ledger.mjs'
-import { river, marker } from './sync.mjs'
+import { river, marker } from './sync.ts'
 
 test('hard exit after simulated remote create: new process recovers, later runs cannot resend', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'river-'))

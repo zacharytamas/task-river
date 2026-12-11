@@ -1,4 +1,4 @@
-import { sync } from './sync.mjs'
+import { sync } from './sync.ts'
 import { instant, nextDay, localZone } from './time.ts'
 export function margin({ now, windows, tasks, events, s, p, days }) {
   const snapshot = { now, windows, tasks, events: [...events.values()] }

@@ -26,7 +26,7 @@ export type Snapshot = {
 export type Change =
   | { kind: 'create'; id: string; block: Block }
   | { kind: 'update'; id: string; eventId: string; block: Block }
-  | { kind: 'remove'; id: string; eventId: string }
+  | { kind: 'remove'; id: string; eventId: string; block?: undefined }
 /** Preview placements and changes for a complete read-only scheduling snapshot. Times are epoch minutes. */
 export default function preview(s: Snapshot) {
   if (!s.complete) throw Error('Partial snapshot. No change list.')
