@@ -1,0 +1,432 @@
+import { Option } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import {
+  action,
+  at,
+  id,
+  MONDAY_8AM,
+  planInput,
+  show,
+  span,
+} from './fixtures.ts'
+import { plan } from './plan.ts'
+import type { PlanInput } from './plan.ts'
+
+const run = (input: Partial<PlanInput> & Pick<PlanInput, 'now' | 'actions'>) =>
+  plan(planInput(input))
+
+describe('where blocks go', () => {
+  it('an unestimated task gets the default duration at the first free minute', () => {
+    const result = run({ now: MONDAY_8AM, actions: [action('a')] })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:00–08:05',
+    })
+  })
+
+  it('new blocks start on a five-minute mark', () => {
+    const result = run({
+      now: at('2026-12-14T08:01'),
+      busy: [span('2026-12-14T09:00', '2026-12-14T09:17')],
+      actions: [
+        action('now', { minutes: 7 }),
+        action('after-meeting', { minutes: 50 }),
+        action('deferred', {
+          effectiveDeferDate: Option.some(at('2026-12-14T13:02')),
+        }),
+      ],
+    })
+    expect(
+      ['now', 'after-meeting', 'deferred'].map((k) => show(result.get(id(k))))
+    ).toStrictEqual([
+      { _tag: 'Scheduled', block: '2026-12-14T08:05–08:12' },
+      { _tag: 'Scheduled', block: '2026-12-14T09:20–10:10' },
+      { _tag: 'Scheduled', block: '2026-12-14T13:05–13:10' },
+    ])
+  })
+
+  it('the ten-minute scenario changes only unestimated tasks', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [action('a'), action('b', { minutes: 30 })],
+      defaultMinutes: 10,
+    })
+    expect([
+      show(result.get(id('a'))),
+      show(result.get(id('b'))),
+    ]).toStrictEqual([
+      { _tag: 'Scheduled', block: '2026-12-14T08:00–08:10' },
+      { _tag: 'Scheduled', block: '2026-12-14T08:10–08:40' },
+    ])
+  })
+
+  it('nothing starts before 06:00 or runs past 23:00', () => {
+    const result = run({
+      now: at('2026-12-14T22:50'),
+      actions: [action('a', { minutes: 15 })],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-15T06:00–06:15',
+    })
+  })
+
+  it('blocks go around busy commitments', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [action('a', { minutes: 30 })],
+      busy: [
+        span('2026-12-14T08:00', '2026-12-14T08:20'),
+        span('2026-12-14T08:40', '2026-12-14T09:00'),
+      ],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T09:00–09:30',
+    })
+  })
+
+  it('a block waits for its defer time', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('a', {
+          effectiveDeferDate: Option.some(at('2026-12-14T13:00')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T13:00–13:05',
+    })
+  })
+
+  it('a dependent starts after its predecessor ends; parallel siblings do not wait', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      busy: [span('2026-12-14T08:30', '2026-12-14T09:00')],
+      actions: [
+        action('first', { minutes: 20 }),
+        action('second', { minutes: 20, predecessorIds: [id('first')] }),
+        action('sibling', { minutes: 5 }),
+      ],
+    })
+    expect(
+      ['first', 'sibling', 'second'].map((k) => show(result.get(id(k))))
+    ).toStrictEqual([
+      { _tag: 'Scheduled', block: '2026-12-14T08:00–08:20' },
+      { _tag: 'Scheduled', block: '2026-12-14T08:20–08:25' },
+      { _tag: 'Scheduled', block: '2026-12-14T09:00–09:20' },
+    ])
+  })
+
+  it('work past tomorrow is marked for later', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('a', {
+          effectiveDeferDate: Option.some(at('2026-12-17T09:00')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Later',
+      block: '2026-12-17T09:00–09:05',
+    })
+  })
+
+  it('a defer date past the planning window waits, along with its dependents', () => {
+    const until = at('2027-01-15T09:00')
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('a', { effectiveDeferDate: Option.some(until) }),
+        action('b', { predecessorIds: [id('a')] }),
+      ],
+    })
+    expect(result.get(id('a'))).toStrictEqual({ _tag: 'Waiting', until })
+    expect(result.get(id('b'))).toStrictEqual({ _tag: 'Waiting', until })
+  })
+})
+
+describe('evening-only work', () => {
+  // PRD example: tonight has only a 20-minute opening and the afternoon is empty.
+  it('skips a too-short evening opening and leaves the afternoon free', () => {
+    const result = run({
+      now: at('2026-12-14T12:00'),
+      evening: new Set([id('e')]),
+      busy: [span('2026-12-14T18:00', '2026-12-14T22:40')],
+      actions: [action('e', { minutes: 30 })],
+    })
+    expect(show(result.get(id('e')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-15T18:00–18:30',
+    })
+  })
+
+  it('has no daytime fallback, even when overdue', () => {
+    const result = run({
+      now: at('2026-12-14T12:00'),
+      evening: new Set([id('e')]),
+      actions: [
+        action('e', { effectiveDueDate: Option.some(at('2026-12-13T12:00')) }),
+      ],
+    })
+    expect(show(result.get(id('e')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T18:00–18:05',
+    })
+  })
+
+  it('reports when no evening in the window can hold it', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      evening: new Set([id('e')]),
+      actions: [action('e', { minutes: 6 * 60 })],
+    })
+    expect(result.get(id('e'))).toStrictEqual({
+      _tag: 'Unplaceable',
+      reason: { _tag: 'NoSlot', evening: true },
+    })
+  })
+})
+
+describe('deadlines', () => {
+  // PRD example: the submission has a deadline, its preparation has none, and unrelated work
+  // could take the only opening.
+  it('preparation inherits the urgency of the submission it unlocks', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      busy: [
+        span('2026-12-14T08:00', '2026-12-14T09:00'),
+        span('2026-12-14T09:20', '2026-12-14T12:00'),
+      ],
+      actions: [
+        action('unrelated', { minutes: 10 }),
+        action('prepare', { minutes: 10 }),
+        action('submit', {
+          minutes: 10,
+          predecessorIds: [id('prepare')],
+          effectiveDueDate: Option.some(at('2026-12-14T09:30')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('prepare')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T09:00–09:10',
+    })
+    expect(show(result.get(id('submit')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T09:10–09:20',
+    })
+    expect(show(result.get(id('unrelated')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T12:00–12:10',
+    })
+  })
+
+  it('overdue work takes the earliest legal time and moves flexible blocks aside', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      busy: [
+        span('2026-12-14T08:00', '2026-12-14T08:30'),
+        span('2026-12-14T09:00', '2026-12-14T23:00'),
+      ],
+      savedBlocks: new Map([
+        [id('flexible'), span('2026-12-14T08:30', '2026-12-14T09:00')],
+      ]),
+      actions: [
+        action('flexible', { minutes: 30 }),
+        action('overdue', {
+          minutes: 30,
+          effectiveDueDate: Option.some(at('2026-12-12T17:00')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('overdue')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:30–09:00',
+    })
+    expect(show(result.get(id('flexible')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-15T06:00–06:30',
+    })
+  })
+
+  it('an overdue task leaves a later block for the earliest legal time', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      savedBlocks: new Map([
+        [id('late'), span('2026-12-14T15:00', '2026-12-14T15:30')],
+      ]),
+      actions: [
+        action('late', {
+          minutes: 30,
+          effectiveDueDate: Option.some(at('2026-12-12T17:00')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('late')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:00–08:30',
+    })
+  })
+
+  it('a saved block that would miss its deadline moves when an on-time slot exists', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      savedBlocks: new Map([
+        [id('a'), span('2026-12-14T15:00', '2026-12-14T15:30')],
+      ]),
+      actions: [
+        action('a', {
+          minutes: 30,
+          effectiveDueDate: Option.some(at('2026-12-14T12:00')),
+        }),
+      ],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:00–08:30',
+    })
+  })
+})
+
+describe('changing the plan', () => {
+  it('running again with the same facts changes nothing, even with a new task', () => {
+    const actions = [action('a', { minutes: 20 }), action('b', { minutes: 15 })]
+    const first = run({ now: MONDAY_8AM, actions })
+    const savedBlocks = new Map(
+      [...first].flatMap(([k, p]) =>
+        p._tag === 'Scheduled' ? [[k, p.block] as const] : []
+      )
+    )
+    const second = run({
+      now: at('2026-12-14T07:55'),
+      actions: [action('new', { minutes: 10 }), ...actions],
+      savedBlocks,
+    })
+    expect(second.get(id('a'))).toStrictEqual(first.get(id('a')))
+    expect(second.get(id('b'))).toStrictEqual(first.get(id('b')))
+    expect(show(second.get(id('new')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:35–08:45',
+    })
+  })
+
+  it('a saved block that now overlaps a new commitment moves', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      busy: [span('2026-12-14T09:00', '2026-12-14T10:00')],
+      savedBlocks: new Map([
+        [id('a'), span('2026-12-14T09:00', '2026-12-14T09:30')],
+      ]),
+      actions: [action('a', { minutes: 30 })],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:00–08:30',
+    })
+  })
+
+  // PRD example: a 10:00–10:30 block is in progress at 10:15 and its estimate grows to 40.
+  it('leaves the active block alone and reports the conflict', () => {
+    const result = run({
+      now: at('2026-12-14T10:15'),
+      savedBlocks: new Map([
+        [id('a'), span('2026-12-14T10:00', '2026-12-14T10:30')],
+      ]),
+      actions: [action('a', { minutes: 40 })],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Active',
+      block: '2026-12-14T10:00–10:30',
+      conflicts: ['estimateChanged'],
+    })
+  })
+
+  it('reschedules a task still open after its block ends', () => {
+    const result = run({
+      now: at('2026-12-14T10:30'),
+      savedBlocks: new Map([
+        [id('a'), span('2026-12-14T10:00', '2026-12-14T10:30')],
+      ]),
+      actions: [action('a', { minutes: 40 })],
+    })
+    expect(show(result.get(id('a')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T10:30–11:10',
+    })
+  })
+})
+
+describe('work that cannot be placed', () => {
+  it('explains each reason and passes it to dependents', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('held', {
+          availability: { blocked: true, reasons: ['onHold'] },
+        }),
+        action('after-held', { predecessorIds: [id('held')] }),
+        action('mystery', {
+          availability: { blocked: true, reasons: ['unknown'] },
+        }),
+        action('garbled', { estimatedMinutes: { _tag: 'Unreadable' } }),
+        action('x', { predecessorIds: [id('y')] }),
+        action('y', { predecessorIds: [id('x')] }),
+      ],
+    })
+    expect(
+      Object.fromEntries(
+        [...result].map(([k, p]) => [
+          k,
+          p._tag === 'Unplaceable' ? p.reason : p,
+        ])
+      )
+    ).toStrictEqual({
+      held: { _tag: 'OnHold' },
+      'after-held': { _tag: 'WaitsOn', id: id('held') },
+      mystery: { _tag: 'BlockedUnexplained' },
+      garbled: { _tag: 'UnreadableEstimate' },
+      x: { _tag: 'Cycle' },
+      y: { _tag: 'Cycle' },
+    })
+  })
+
+  it('accounts for every action', () => {
+    const actions = [
+      action('a'),
+      action('b', { availability: { blocked: true, reasons: ['onHold'] } }),
+      action('c', { effectiveDeferDate: Option.some(at('2027-06-01T09:00')) }),
+    ]
+    expect(run({ now: MONDAY_8AM, actions }).size).toBe(actions.length)
+  })
+})
+
+describe('action groups', () => {
+  it('only order their children; work after the group waits for the last child', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('group', {
+          kind: 'actionGroup',
+          predecessorIds: [id('child-2')],
+        }),
+        action('child-1', { minutes: 10 }),
+        action('child-2', { minutes: 10, predecessorIds: [id('child-1')] }),
+        action('after', { minutes: 10, predecessorIds: [id('group')] }),
+      ],
+    })
+    expect(result.get(id('group'))).toStrictEqual({ _tag: 'Group' })
+    expect(show(result.get(id('child-2')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:10–08:20',
+    })
+    expect(show(result.get(id('after')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-14T08:20–08:30',
+    })
+  })
+})
