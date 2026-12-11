@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test ./src/scenarios.mjs ./src/evening-test.mjs ./src/demo.mjs ./src/ledger-test.mjs",
-    "preview": "bun src/run.mjs",
+    "preview": "bun src/run.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",

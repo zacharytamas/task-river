@@ -1,29 +1,56 @@
 // First-run live rehearsal only: no prior writes and therefore no local ownership ledger.
 import { bridge } from './bridge.ts'
-import { localDay, nextDay, instant, interval, localZone } from './time.ts'
+import {
+  localDay,
+  nextDay,
+  instant,
+  interval,
+  localZone,
+  type EventRow,
+  type Interval,
+} from './time.ts'
 import { margin } from './margin.ts'
-import { river, sync } from './sync.ts'
+import { river, sync, type CalendarEvent } from './sync.ts'
+
+// Shapes the Executor scripts below return. Trusted as-is, not validated at runtime.
+type OmniTask = {
+  id: string
+  name: string
+  estimatedMinutes: number | null
+  effectiveDeferDate: string | null
+  effectiveDueDate: string | null
+  predecessorIds: string[]
+  availability: { blocked: boolean; reasons: string[] }
+}
+type OmniRead = { evening: string[]; tasks: OmniTask[]; target: number }
+type EventRead = {
+  id: string
+  title: string
+  description: string | null
+  calendars: string[]
+  time: EventRow
+}
 const read = await bridge()
 const now = Date.now() / 60000,
   today = localDay(now),
   days = [today, nextDay(today)]
-const iso = (t) => new Date(t * 60000).toISOString().replace('.000Z', 'Z')
-const windows = days.map((d) => [
+const iso = (t: number) => new Date(t * 60000).toISOString().replace('.000Z', 'Z')
+const windows = days.map((d): Interval => [
   instant(d + 'T06:00:00', localZone),
   instant(d + 'T23:00:00', localZone),
 ])
-const s = await read(
+const s: OmniRead = await read(
   `const [s,c,tag]=await Promise.all([tools.swiss.org.swiss.omnifocus_schedule_snapshot({}),tools.fastmail.org.zacharyfastmail.list_calendars({}),tools.swiss.org.swiss.omnifocus_find_tasks({tag:"fgwMbsDcY56"})]);const matches=unpack(tag);if(matches.omitted!==0||!Array.isArray(matches.tasks))throw Error("Incomplete evening tag read");const v=unpack(c);return {evening:matches.tasks.map(t=>t.id),tasks:unpack(s).tasks,target:(v.calendars??v).filter(x=>x.id==='C4B26'&&x.name==='Task River').length}`,
 )
 if (s.target !== 1) throw Error('Target calendar changed')
-const events = new Map()
+const events = new Map<string, CalendarEvent>()
 for (const d of days) {
   const bounds = {
     after: iso(instant(d, localZone)),
     before: iso(instant(nextDay(d), localZone)),
     limit: 100,
   }
-  const list = await read(
+  const list: EventRead[] = await read(
     `const v=unpack(await tools.fastmail.org.zacharyfastmail.search_events(${JSON.stringify(bounds)}));const rows=v.events??v;if(!Array.isArray(rows)||rows.length>=50||v.hasMore||v.omitted||v.nextPageToken)throw Error('Incomplete page');return rows.map(e=>({id:e.id,title:e.title,description:e.calendarIds?.C4B26?e.description:null,calendars:Object.keys(e.calendarIds),time:[e.start,e.duration,e.timeZone,!!e.isAllDay]}))`,
   )
   for (const e of list) {
@@ -48,7 +75,7 @@ for (let n = -1; n !== held.size;) {
   n = held.size
   for (const t of s.tasks) if (t.predecessorIds.some((k) => held.has(k))) held.add(t.id)
 }
-const slots = days.map((d) => [
+const slots = days.map((d): Interval => [
   instant(d + 'T18:00:00', localZone),
   instant(d + 'T23:00:00', localZone),
 ])
