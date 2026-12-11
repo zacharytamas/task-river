@@ -3,9 +3,11 @@ import { DateTime } from 'effect'
 import type { Html } from 'effect/ui/html'
 
 import type { Agenda, Latest } from '#agenda.ts'
+import type { ActionId } from '#domain/omnifocus.ts'
 import { planningDays } from '#domain/plan.ts'
 import { localDate } from '#domain/time.ts'
 import { clock } from '#report.ts'
+import type { TaskMessage } from '#ui/complete-task.ts'
 import { Day } from '#ui/components/day.ts'
 import type { DayEntry } from '#ui/components/day.ts'
 
@@ -15,7 +17,6 @@ const entries = (agenda: Agenda): DayEntry[] =>
       ...e,
       key: `event:${e.id}`,
       kind: 'event' as const,
-      estimated: true,
     })),
     ...agenda.blocks.map((b) => ({
       ...b,
@@ -29,7 +30,11 @@ const entries = (agenda: Agenda): DayEntry[] =>
 const freshness = ({ agenda, refreshing }: Latest) =>
   `Updated ${clock(agenda.now)}${refreshing ? ', checking for changes…' : ''}`
 
-export const Week = <M>(h: Html.H<M>, latest: Latest) => {
+export const Week = (
+  h: Html.H<typeof TaskMessage.Type>,
+  latest: Latest,
+  pending: ActionId | null
+) => {
   const { agenda, problem } = latest
   const all = entries(agenda)
   return h.div(
@@ -49,7 +54,9 @@ export const Week = <M>(h: Html.H<M>, latest: Latest) => {
       Day(
         h,
         day,
-        all.filter((e) => localDate(e.start) === day)
+        all.filter((e) => localDate(e.start) === day),
+        DateTime.toEpochMillis(agenda.now),
+        pending
       )
     )
   )

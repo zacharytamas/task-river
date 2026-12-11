@@ -1,41 +1,61 @@
 // @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
-import { Option, Schema } from 'effect'
+import { Layer, Option, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Component, Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 
+import { ActionId } from '#domain/omnifocus.ts'
 import { AppRoute } from '#routes.ts'
+import { CompleteTask, TaskMessage } from '#ui/complete-task.ts'
 import { Week } from '#ui/components/week.ts'
 import { GetAgenda } from '#ui/get-agenda.ts'
 
 export const AppNoDeps = Html.component({
   name: 'App',
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute }),
-  message: Schema.Never,
+  model: Schema.Struct({
+    route: AppRoute,
+    pending: Schema.NullOr(ActionId),
+    problem: Schema.NullOr(Schema.String),
+  }),
+  message: TaskMessage,
   queries: {
     agenda: { query: GetAgenda, args: () => ({}) },
   },
 }).make({
-  init: ($) => ({ route: $.props.route }),
-  update: ($) => $.model,
+  init: ($) => ({ route: $.props.route, pending: null, problem: null }),
+  update: {
+    ClickedComplete: ($, { id, planTime }) =>
+      $.model.pending === null
+        ? $.evolve({ pending: id, problem: null }).run(
+            CompleteTask.make({ id, planTime })
+          )
+        : $.model,
+    FinishedCompletion: ($, { problem }) =>
+      $.evolve({ pending: null, problem }),
+  },
   head: () => [Head.title('Task River'), HtmlHead.lang('en')],
-  view: (h, { route }) =>
+  view: (h, { route, pending, problem }) =>
     AppRoute.match(route, {
       Week: () =>
-        AsyncResult.match(h.queries.agenda, {
-          onInitial: () => h.p('Reading OmniFocus and Fastmail…'),
-          onFailure: (failure) =>
-            h.p.attr('role', 'alert').children(
-              Option.match(AsyncResult.error(failure), {
-                onNone: () => 'The plan could not be read.',
-                onSome: (e) => e.message,
-              })
-            ),
-          onSuccess: ({ value }) => Week(h, value),
-        }),
+        h.div(
+          problem === null ? null : h.p.attr('role', 'alert').children(problem),
+          AsyncResult.match(h.queries.agenda, {
+            onInitial: () => h.p('Reading OmniFocus and Fastmail…'),
+            onFailure: (failure) =>
+              h.p.attr('role', 'alert').children(
+                Option.match(AsyncResult.error(failure), {
+                  onNone: () => 'The plan could not be read.',
+                  onSome: (e) => e.message,
+                })
+              ),
+            onSuccess: ({ value }) => Week(h, value, pending),
+          })
+        ),
       NotFound: () => h.p('Page not found.'),
     }),
 })
 
-export const App = AppNoDeps.pipe(Component.provide(GetAgenda.layer))
+export const App = AppNoDeps.pipe(
+  Component.provide(Layer.merge(GetAgenda.layer, CompleteTask.layer))
+)

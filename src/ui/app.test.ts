@@ -1,7 +1,9 @@
-// @effect-diagnostics experimentalApiUsage:off
+// @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
 import { DateTime, Effect } from 'effect'
-import { HtmlScene } from 'effect/ui/html/testing'
-import { Locator } from 'effect/ui/testing'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { Component } from 'effect/ui'
+import { HtmlLocator, HtmlPlay, HtmlScene } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
 import { describe, expect, it } from 'vitest'
 
 import type { Agenda } from '#agenda.ts'
@@ -9,7 +11,8 @@ import { EventId } from '#domain/calendar.ts'
 import { at, id, MONDAY_8AM } from '#domain/fixtures.ts'
 import { AppRoute } from '#routes.ts'
 import { AppNoDeps } from '#ui/app.ts'
-import { AgendaUnavailable } from '#ui/get-agenda.ts'
+import { CompleteTask, TaskMessage } from '#ui/complete-task.ts'
+import { AgendaUnavailable, GetAgenda } from '#ui/get-agenda.ts'
 
 const agenda: Agenda = {
   now: MONDAY_8AM,
@@ -63,6 +66,54 @@ describe('the week page', () => {
     ).resolves.toBeUndefined()
   })
 
+  it('only offers completion for the OmniFocus row and waits for the result', async () => {
+    const button = HtmlLocator.role('button', {
+      name: 'Complete Call the bank in OmniFocus',
+    })
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+          .expect(HtmlLocator.role('button'))
+          .toHaveCount(1)
+          .click(button)
+          .expectExact(
+            CompleteTask.make({
+              id: id('bank'),
+              planTime: DateTime.toEpochMillis(agenda.now),
+            })
+          )
+          .expect(button)
+          .toBeDisabled()
+          .resolve(
+            CompleteTask,
+            TaskMessage.FinishedCompletion({ problem: 'Check OmniFocus.' })
+          )
+          .expect(HtmlLocator.role('alert'))
+          .toHaveText('Check OmniFocus.')
+          .expect(button)
+          .toBeDisabled(false)
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('keeps the completion warning when the subsequent agenda query fails', async () => {
+    const problem =
+      'Could not confirm completion. Check OmniFocus before trying again.'
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+          .click('Complete')
+          .expectExact(CompleteTask)
+          .resolve(CompleteTask, TaskMessage.FinishedCompletion({ problem }))
+          .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
+          .expect(Locator.text(problem))
+          .toExist()
+          .expect(Locator.text('Offline'))
+          .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
   it('shows an older plan while it refreshes, and why the last refresh failed', async () => {
     await expect(
       scene((s) => {
@@ -93,4 +144,70 @@ describe('the week page', () => {
       })
     ).resolves.toBeUndefined()
   })
+
+  it.each([
+    [204, null],
+    [422, 'Could not verify this occurrence. Complete it in OmniFocus.'],
+    [502, 'Could not confirm completion. Check OmniFocus before trying again.'],
+  ] as const)(
+    'posts once and refreshes after a %i response',
+    async (status, problem) => {
+      const requests: unknown[] = []
+      const client = HttpClient.make((req, url) => {
+        const body =
+          req.body._tag === 'Uint8Array'
+            ? JSON.parse(new TextDecoder().decode(req.body.body))
+            : null
+        requests.push([req.method, url.pathname, body])
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(req, new Response(null, { status }))
+        )
+      }).pipe(
+        HttpClient.mapRequest(HttpClientRequest.prependUrl('http://localhost'))
+      )
+      const query = GetAgenda.toLayer(
+        Effect.succeed(() =>
+          Effect.sync(() => ({
+            agenda: requests.length
+              ? {
+                  ...agenda,
+                  blocks: problem === null ? [] : agenda.blocks,
+                  headline: 'Plan refreshed',
+                }
+              : agenda,
+            refreshing: false,
+            problem: null,
+          }))
+        )
+      )
+      const app = AppNoDeps.pipe(
+        Component.provide(query),
+        Component.provide(CompleteTask.layer)
+      )
+      await Effect.runPromise(
+        Effect.gen(function* click() {
+          const play = yield* HtmlPlay.make(app, { route: AppRoute.Week() })
+          yield* play.click('Complete')
+          yield* play.expect(Locator.text('Plan refreshed')).toExist()
+          if (problem === null) {
+            yield* play.expect(HtmlLocator.role('button')).toHaveCount(0)
+          } else {
+            yield* play.expect(HtmlLocator.role('alert')).toHaveText(problem)
+            yield* play.expect(HtmlLocator.role('button')).toBeDisabled(false)
+          }
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(HttpClient.HttpClient, client),
+          Effect.provide(TestHost.layer())
+        )
+      )
+      expect(requests).toStrictEqual([
+        [
+          'POST',
+          '/api/tasks/complete',
+          { id: 'bank', planTime: DateTime.toEpochMillis(agenda.now) },
+        ],
+      ])
+    }
+  )
 })

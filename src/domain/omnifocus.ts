@@ -3,6 +3,14 @@ import { Schema, SchemaGetter } from 'effect'
 export const ActionId = Schema.String.pipe(Schema.brand('ActionId'))
 export type ActionId = typeof ActionId.Type
 
+// Older saved plans lack the defer date used to check repeating occurrences.
+export const TaskOccurrence = Schema.Struct({
+  id: ActionId,
+  title: Schema.String,
+  effectiveDeferDate: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
+})
+export type TaskOccurrence = typeof TaskOccurrence.Type
+
 const Instant = Schema.OptionFromNullOr(Schema.DateTimeUtcFromString)
 
 /** Missing gets the default duration. Unreadable keeps only that one task off the calendar. */
