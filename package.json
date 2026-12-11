@@ -8,5 +8,8 @@
   "scripts": {
     "test": "bun test ./scenarios.mjs ./evening-test.mjs ./demo.mjs ./ledger-test.mjs",
     "preview": "bun run.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }
