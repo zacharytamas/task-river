@@ -7,7 +7,7 @@ import { AgendaRow } from '#ui/components/agenda-row.ts'
 export const EventItem = <M>(h: Html.H<M>, event: AgendaEvent) =>
   AgendaRow(h, event)
     .key(`event:${event.id}`)
-    .class('rounded-r-md border-event bg-event/15 pr-3')
+    .class('items-baseline rounded-r-md border-event bg-event/15 pr-3')
     .children(
       h.small
         .class(

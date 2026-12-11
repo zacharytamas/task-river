@@ -39,6 +39,9 @@ const agenda: Agenda = {
 }
 
 const page = HtmlScene.make(AppNoDeps, { route: AppRoute.Week() })
+const completeBank = HtmlLocator.role('button', {
+  name: 'Complete Call the bank in OmniFocus',
+})
 // Each Scene step throws when its expectation fails, so the promise resolves only if all held.
 const scene = (run: (s: Effect.Success<typeof page>) => void) =>
   Effect.runPromise(page.pipe(Effect.map(run), Effect.scoped))
@@ -86,9 +89,6 @@ describe('the week page', () => {
     const other = HtmlLocator.role('button', {
       name: 'Complete Send notes in OmniFocus',
     })
-    const button = HtmlLocator.role('button', {
-      name: 'Complete Call the bank in OmniFocus',
-    })
     await expect(
       scene((s) => {
         s.loaded('agenda', {
@@ -100,29 +100,31 @@ describe('the week page', () => {
           .toHaveCount(2)
           .expect(Locator.text('no estimate'))
           .toHaveCount(1)
-          .click(button)
+          .click(completeBank)
           .expectExact(
             CompleteTask.make({
               id: id('bank'),
               planTime: DateTime.toEpochMillis(agenda.now),
             })
           )
-          .expect(button)
+          .expect(completeBank)
           .toBeDisabled()
-          .expect(button)
-          .toHaveText('Completing…')
+          .expect(completeBank)
+          .toHaveAttribute('aria-busy', 'true')
           .expect(other)
           .toBeDisabled()
           .expect(other)
-          .toHaveText('Complete')
+          .toHaveAttribute('aria-busy', 'false')
           .resolve(
             CompleteTask,
             TaskMessage.FinishedCompletion({ problem: 'Check OmniFocus.' })
           )
           .expect(HtmlLocator.role('alert'))
           .toHaveText('Check OmniFocus.')
-          .expect(button)
+          .expect(completeBank)
           .toBeDisabled(false)
+          .expect(completeBank)
+          .toHaveAttribute('aria-busy', 'false')
           .expect(other)
           .toBeDisabled(false)
       })
@@ -135,7 +137,7 @@ describe('the week page', () => {
     await expect(
       scene((s) => {
         s.loaded('agenda', { agenda, refreshing: false, problem: null })
-          .click('Complete')
+          .click(completeBank)
           .expectExact(CompleteTask)
           .resolve(CompleteTask, TaskMessage.FinishedCompletion({ problem }))
           .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
@@ -220,7 +222,7 @@ describe('the week page', () => {
       await Effect.runPromise(
         Effect.gen(function* click() {
           const play = yield* HtmlPlay.make(app, { route: AppRoute.Week() })
-          yield* play.click('Complete')
+          yield* play.click(completeBank)
           yield* play.expect(Locator.text('Plan refreshed')).toExist()
           if (problem === null) {
             yield* play.expect(HtmlLocator.role('button')).toHaveCount(0)
