@@ -672,6 +672,44 @@ describe('saved reservations', () => {
     }
   )
 
+  it.each([true, false])(
+    'restores a chain of saved bookings after releasing an invalid one (dependents first: %s)',
+    (dependentsFirst) => {
+      const chain = [
+        action('a', { minutes: 30, predecessorIds: [id('prep')] }),
+        action('b', { minutes: 30, predecessorIds: [id('a')] }),
+        action('c', { minutes: 30, predecessorIds: [id('b')] }),
+      ]
+      const result = run({
+        now: MONDAY_8AM,
+        actions: [
+          action('late', { minutes: 30 }),
+          action('prep', { minutes: 60 }),
+          ...['one', 'two', 'three'].map((name) =>
+            action(name, { minutes: 30 })
+          ),
+          ...(dependentsFirst ? chain.toReversed() : chain),
+          action('invalid', { minutes: 30, predecessorIds: [id('late')] }),
+        ],
+        savedBlocks: new Map([
+          [id('late'), span('2026-12-14T12:00', '2026-12-14T12:30')],
+          [id('invalid'), span('2026-12-14T08:30', '2026-12-14T09:00')],
+          [id('a'), span('2026-12-14T09:00', '2026-12-14T09:30')],
+          [id('b'), span('2026-12-14T09:30', '2026-12-14T10:00')],
+          [id('c'), span('2026-12-14T10:00', '2026-12-14T10:30')],
+        ]),
+      })
+      expect(chain.map((a) => show(result.get(a.id)))).toStrictEqual([
+        { _tag: 'Scheduled', block: '2026-12-14T09:00–09:30' },
+        { _tag: 'Scheduled', block: '2026-12-14T09:30–10:00' },
+        { _tag: 'Scheduled', block: '2026-12-14T10:00–10:30' },
+      ])
+      expect(show(result.get(id('one')))).toMatchObject({
+        block: '2026-12-14T10:30–11:00',
+      })
+    }
+  )
+
   it('keeps an earlier booking when a discarded later hold made a deadline displace it', () => {
     const saved = span('2026-12-14T08:30', '2026-12-14T09:00')
     const result = run({

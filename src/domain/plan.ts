@@ -409,18 +409,26 @@ const placeWithReservations = (
     return current.result
   }
 
-  // One failed reservation can make another look impossible. Retry without displacing kept bookings.
-  for (const [id, block] of p.saved) {
-    if (current.finish.get(id) === block.end) {
-      continue
+  // Try prerequisites first. Each successful pass keeps more bookings and can unlock others.
+  const candidates = [...p.saved].toSorted(([, a], [, b]) => a.start - b.start)
+  let protectedBlocks = kept(p.saved, current)
+  for (;;) {
+    const before = protectedBlocks.size
+    for (const [id, block] of candidates) {
+      if (protectedBlocks.has(id)) {
+        continue
+      }
+      const trialHolds = new Map(protectedBlocks).set(id, block)
+      const trial = place({ ...p, held: trialHolds }, fixed, pending)
+      if (kept(trialHolds, trial).size === trialHolds.size) {
+        current = trial
+        protectedBlocks = kept(p.saved, current)
+      }
     }
-    const trialHolds = kept(p.saved, current).set(id, block)
-    const trial = place({ ...p, held: trialHolds }, fixed, pending)
-    if (kept(trialHolds, trial).size === trialHolds.size) {
-      current = trial
+    if (protectedBlocks.size === before) {
+      return current.result
     }
   }
-  return current.result
 }
 
 export const plan = (input: PlanInput): Map<ActionId, Placement> => {
