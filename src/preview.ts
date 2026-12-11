@@ -24,7 +24,7 @@ export type Snapshot = {
   policy?: 'direct' | 'chain'
 }
 export type Change =
-  | { kind: 'create'; id: string; block: Block }
+  | { kind: 'create'; id: string; eventId?: undefined; block: Block }
   | { kind: 'update'; id: string; eventId: string; block: Block }
   | { kind: 'remove'; id: string; eventId: string; block?: undefined }
 /** Preview placements and changes for a complete read-only scheduling snapshot. Times are epoch minutes. */

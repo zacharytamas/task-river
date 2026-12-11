@@ -1,9 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sync, river, marker } from './sync.ts'
-const task = (id, fields = {}) => ({ id, title: id, minutes: 5, after: [], ...fields })
-const intent = (id, eventId) => ({ id, key: 'unique-' + id, eventId })
-const event = (id, start, end, fields = {}) => ({
+import type { Change, Task } from './preview.ts'
+import { sync, river, marker, type CalendarEvent, type Intent, type SyncInput } from './sync.ts'
+const task = (id: string, fields: Partial<Task> = {}): Task => ({
+  id,
+  title: id,
+  minutes: 5,
+  after: [],
+  ...fields,
+})
+const intent = (id: string, eventId?: string): Intent => ({ id, key: 'unique-' + id, eventId })
+const event = (
+  id: string,
+  start: number,
+  end: number,
+  fields: Partial<CalendarEvent> = {},
+): CalendarEvent => ({
   title: id,
   eventId: 'cal-' + id,
   start,
@@ -12,7 +24,7 @@ const event = (id, start, end, fields = {}) => ({
   calendars: [river],
   ...fields,
 })
-const base = {
+const base: SyncInput = {
   now: 615,
   windows: [
     [360, 1380],
@@ -70,17 +82,17 @@ test('a valid future block stays put; at the exact end an unfinished task moves 
     intents: [ia, intent('B', 'cal-B')],
   })
   assert.deepEqual(
-    p.batch.map((x) => [x.kind, x.eventId, x.block.start, x.block.end]),
+    p.batch.map((x) => [x.kind, x.eventId, x.block!.start, x.block!.end]),
     [['update', 'cal-A', 630, 660]],
   )
 })
 test('crash after any prefix of a five-write batch, before mapping commit, converges without duplicates', () => {
   for (let n = 0; n <= 5; n++) {
     const tasks = Array.from({ length: 8 }, (_, i) => task('item' + i))
-    let events = [],
-      intents = []
-    const apply = (c, mapped) => {
-      const e = event(c.id, c.block.start, c.block.end)
+    let events: CalendarEvent[] = [],
+      intents: Intent[] = []
+    const apply = (c: Change, mapped: boolean) => {
+      const e = event(c.id, c.block!.start, c.block!.end)
       intents.push(intent(c.id, mapped ? e.eventId : undefined))
       events.push(e)
     }
@@ -90,7 +102,7 @@ test('crash after any prefix of a five-write batch, before mapping commit, conve
     first.batch.slice(0, n).forEach((c) => apply(c, false))
     const restart = run()
     assert.equal(restart.recover.length, n)
-    for (const m of restart.recover) intents.find((i) => i.id === m.id).eventId = m.eventId
+    for (const m of restart.recover) intents.find((i) => i.id === m.id)!.eventId = m.eventId
     for (let k = 0; k < 3; k++) {
       const p = run()
       assert(p.batch.length <= 5)
@@ -113,7 +125,7 @@ test('wrong calendar and unmarked Task River events remain busy, never adopted b
   })
   assert.deepEqual(p.recover, [])
   assert.deepEqual(
-    p.batch.map((x) => [x.kind, x.block.start]),
+    p.batch.map((x) => [x.kind, x.block!.start]),
     [['create', 625]],
   )
 })

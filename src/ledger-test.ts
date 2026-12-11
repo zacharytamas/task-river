@@ -17,7 +17,7 @@ test('hard exit after simulated remote create: new process recovers, later runs 
   assert.equal(child.signal, 'SIGKILL')
   const l = openLedger(path)
   try {
-    assert.equal(l.lookup('A').eventId, null)
+    assert.equal(l.lookup('A')!.eventId, null)
     assert.equal(l.claim('A').maySend, false)
     const evt = JSON.parse(readFileSync(remote, 'utf8'))
     assert.equal(l.recover('A', { complete: true, events: [evt] }).eventId, 'original')
@@ -27,7 +27,7 @@ test('hard exit after simulated remote create: new process recovers, later runs 
   const fresh = openLedger(path)
   try {
     assert.equal(fresh.claim('A').maySend, false)
-    assert.equal(fresh.lookup('A').eventId, 'original')
+    assert.equal(fresh.lookup('A')!.eventId, 'original')
   } finally {
     fresh.close()
   }
@@ -45,7 +45,7 @@ test('missing, partial, duplicate and wrong-calendar results leave the intent un
       { complete: true, events: [{ ...e, description: 'same title is not proof' }] },
     ])
       assert.throws(() => l.recover('A', v))
-    assert.equal(l.lookup('A').eventId, null)
+    assert.equal(l.lookup('A')!.eventId, null)
     assert.equal(l.claim('A').maySend, false)
   } finally {
     l.close()

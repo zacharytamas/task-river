@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test ./src/scenarios.mjs ./src/evening-test.mjs ./src/demo.mjs ./src/ledger-test.mjs",
+    "test": "bun test ./src/scenarios.ts ./src/evening-test.ts ./src/demo.ts ./src/ledger-test.ts",
     "preview": "bun src/run.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",

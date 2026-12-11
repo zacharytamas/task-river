@@ -1,6 +1,6 @@
-import plan from './preview.ts'
+import plan, { type Snapshot, type Task } from './preview.ts'
 import assert from 'node:assert/strict'
-const task = {
+const task: Task = {
   id: 'a',
   title: 'A',
   minutes: 30,
@@ -10,7 +10,7 @@ const task = {
     [2520, 2820],
   ],
 }
-const snapshot = {
+const snapshot: Snapshot = {
   now: 720,
   windows: [
     [360, 1380],
@@ -23,7 +23,7 @@ const snapshot = {
   complete: true,
 }
 const p = plan(snapshot)
-assert.equal(p.blocks[0].start, 2520)
+assert.equal(p.blocks[0]!.start, 2520)
 assert.deepEqual(p.late, ['a'])
 const open = plan({ ...snapshot, busy: [], tasks: [task, { id: 'b', title: 'B', after: [] }] })
 assert.deepEqual(
