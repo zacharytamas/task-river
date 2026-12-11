@@ -263,6 +263,7 @@ const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
     }
     const b = span(saved)
     if (
+      !p.predecessors(a).some((id) => s.result.has(id) && !s.finish.has(id)) &&
       b.start < p.stabilityEnd &&
       b.end - b.start === p.length(a) &&
       b.start >= Math.max(p.now, release(p, a)) &&
@@ -278,7 +279,7 @@ const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
 type Prioritized = Planner & {
   readonly deadline: (a: Action) => number
   readonly saved: ReadonlyMap<ActionId, Span>
-  readonly held: Map<ActionId, Span>
+  readonly held: ReadonlyMap<ActionId, Span>
 }
 
 /** Earliest deadline first, then evening-only work, then OmniFocus order. */
@@ -379,12 +380,47 @@ const place = (p: Prioritized, fixed: State, ordered: readonly Action[]) => {
       throw new Error('Unresolved cycle in the planning graph')
     }
     s.result.set(a.id, placementFor(p, s, a))
-    const held = p.held.get(a.id)
-    if (held && s.finish.get(a.id) !== held.end) {
-      p.held.delete(a.id)
+  }
+  return s
+}
+
+const placeWithReservations = (
+  p: Prioritized,
+  fixed: State,
+  pending: readonly Action[]
+) => {
+  const kept = (blocks: ReadonlyMap<ActionId, Span>, state: State) =>
+    new Map(
+      [...blocks].filter(([id, block]) => state.finish.get(id) === block.end)
+    )
+
+  let held = p.saved
+  let current = place(p, fixed, pending)
+  // Each retry releases at least one failed reservation.
+  for (;;) {
+    const remaining = kept(held, current)
+    if (remaining.size === held.size) {
+      break
+    }
+    held = remaining
+    current = place({ ...p, held }, fixed, pending)
+  }
+  if (p.saved.size - held.size < 2) {
+    return current.result
+  }
+
+  // One failed reservation can make another look impossible. Retry without displacing kept bookings.
+  for (const [id, block] of p.saved) {
+    if (current.finish.get(id) === block.end) {
+      continue
+    }
+    const trialHolds = kept(p.saved, current).set(id, block)
+    const trial = place({ ...p, held: trialHolds }, fixed, pending)
+    if (kept(trialHolds, trial).size === trialHolds.size) {
+      current = trial
     }
   }
-  return s.result
+  return current.result
 }
 
 export const plan = (input: PlanInput): Map<ActionId, Placement> => {
@@ -415,15 +451,8 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
       p.length
     ),
     saved,
-    held: new Map(saved),
+    held: saved,
   }
   pending.sort(byUrgency(prioritized))
-  // Reconsider earlier choices after a reservation falls through. Each retry drops at least one hold.
-  for (;;) {
-    const before = prioritized.held.size
-    const result = place(prioritized, fixed, pending)
-    if (prioritized.held.size === before) {
-      return result
-    }
-  }
+  return placeWithReservations(prioritized, fixed, pending)
 }

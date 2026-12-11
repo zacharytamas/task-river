@@ -630,6 +630,78 @@ describe('saved reservations', () => {
     }
   )
 
+  it.each([true, false])(
+    'protects a valid booking after a discarded hold delayed its prerequisite (invalid first: %s)',
+    (invalidFirst) => {
+      const invalid = action('invalid', {
+        minutes: 30,
+        predecessorIds: [id('late')],
+      })
+      const valid = action('valid', {
+        minutes: 30,
+        predecessorIds: [id('prep')],
+      })
+      const saved = span('2026-12-14T09:00', '2026-12-14T09:30')
+      const result = run({
+        now: MONDAY_8AM,
+        actions: [
+          action('late', { minutes: 30 }),
+          action('prep', { minutes: 60 }),
+          action('flex', { minutes: 30 }),
+          ...(invalidFirst ? [invalid, valid] : [valid, invalid]),
+        ],
+        savedBlocks: new Map([
+          [id('valid'), saved],
+          [id('late'), span('2026-12-14T11:00', '2026-12-14T11:30')],
+          [id('invalid'), span('2026-12-14T08:30', '2026-12-14T09:00')],
+        ]),
+      })
+      expect(show(result.get(id('invalid')))).toMatchObject({
+        block: '2026-12-14T11:30–12:00',
+      })
+      expect(show(result.get(id('prep')))).toMatchObject({
+        block: '2026-12-14T08:00–09:00',
+      })
+      expect(result.get(id('valid'))).toStrictEqual({
+        _tag: 'Scheduled',
+        block: saved,
+      })
+      expect(show(result.get(id('flex')))).toMatchObject({
+        block: '2026-12-14T09:30–10:00',
+      })
+    }
+  )
+
+  it('keeps an earlier booking when a discarded later hold made a deadline displace it', () => {
+    const saved = span('2026-12-14T08:30', '2026-12-14T09:00')
+    const result = run({
+      now: MONDAY_8AM,
+      busy: [span('2026-12-14T08:00', '2026-12-14T08:30')],
+      actions: [
+        action('urgent', {
+          minutes: 30,
+          effectiveDueDate: Option.some(at('2026-12-14T09:30')),
+        }),
+        action('held', {
+          availability: { blocked: true, reasons: ['onHold'] },
+        }),
+        action('valid', { minutes: 30 }),
+        action('invalid', { minutes: 30, predecessorIds: [id('held')] }),
+      ],
+      savedBlocks: new Map([
+        [id('valid'), saved],
+        [id('invalid'), span('2026-12-14T09:00', '2026-12-14T09:30')],
+      ]),
+    })
+    expect(result.get(id('valid'))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: saved,
+    })
+    expect(show(result.get(id('urgent')))).toMatchObject({
+      block: '2026-12-14T09:00–09:30',
+    })
+  })
+
   it('keeps a dependent booking when both prerequisites fit before it', () => {
     const saved = span('2026-12-14T10:00', '2026-12-14T10:30')
     const result = run({
