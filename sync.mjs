@@ -5,7 +5,7 @@ const overlaps=(a,b)=>a.start<b.end&&a.end>b.start
 // intents are durable before any hypothetical create. A title is never an ownership claim.
 export function sync({now,windows,tasks,events,tracked=[],intents=[],complete=true,retryAt=0}) {
   if(!complete)throw Error('Incomplete snapshot')
-  const ids=new Set(tasks.map(t=>t.id)),done=new Set(tracked.filter(x=>x.status==='completed').map(x=>x.id)), seen=new Set(),owned=[],busy=[],recover=[],warnings=[]
+  const done=new Set(tracked.filter(x=>x.status==='completed').map(x=>x.id)), seen=new Set(),owned=[],busy=[],recover=[],warnings=[]
   const keys=new Map(intents.map(x=>[marker(x.key),x]));if(keys.size!==intents.length||new Set(intents.map(x=>x.id)).size!==intents.length)throw Error('Ambiguous intent')
   for(const e of events){const intent=e.calendars.length===1&&e.calendars[0]===river?keys.get(e.description):null
     if(!intent){busy.push([e.start,e.end]);continue}
