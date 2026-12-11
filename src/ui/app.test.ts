@@ -66,14 +66,37 @@ describe('the week page', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('only offers completion for the OmniFocus row and waits for the result', async () => {
+  it('disables all tasks while only the clicked one shows progress', async () => {
+    const withTwoTasks: Agenda = {
+      ...agenda,
+      blocks: [
+        {
+          id: id('notes'),
+          title: 'Send notes',
+          start: at('2026-12-14T08:30'),
+          end: at('2026-12-14T08:45'),
+          placement: 'Scheduled',
+          estimated: true,
+        },
+        ...agenda.blocks,
+      ],
+    }
+    const other = HtmlLocator.role('button', {
+      name: 'Complete Send notes in OmniFocus',
+    })
     const button = HtmlLocator.role('button', {
       name: 'Complete Call the bank in OmniFocus',
     })
     await expect(
       scene((s) => {
-        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+        s.loaded('agenda', {
+          agenda: withTwoTasks,
+          refreshing: false,
+          problem: null,
+        })
           .expect(HtmlLocator.role('button'))
+          .toHaveCount(2)
+          .expect(Locator.text('no estimate'))
           .toHaveCount(1)
           .click(button)
           .expectExact(
@@ -84,6 +107,12 @@ describe('the week page', () => {
           )
           .expect(button)
           .toBeDisabled()
+          .expect(button)
+          .toHaveText('Completing…')
+          .expect(other)
+          .toBeDisabled()
+          .expect(other)
+          .toHaveText('Complete')
           .resolve(
             CompleteTask,
             TaskMessage.FinishedCompletion({ problem: 'Check OmniFocus.' })
@@ -91,6 +120,8 @@ describe('the week page', () => {
           .expect(HtmlLocator.role('alert'))
           .toHaveText('Check OmniFocus.')
           .expect(button)
+          .toBeDisabled(false)
+          .expect(other)
           .toBeDisabled(false)
       })
     ).resolves.toBeUndefined()
