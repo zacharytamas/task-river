@@ -4,13 +4,13 @@ import { AsyncResult } from 'effect/reactivity'
 import { Component, Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 
-import type { Agenda, Latest } from '../agenda.ts'
-import { planningDays } from '../domain/plan.ts'
-import { localDate } from '../domain/time.ts'
-import type { Interval } from '../domain/time.ts'
-import { clock, dateOf } from '../report.ts'
-import { GetAgenda } from './get-agenda.ts'
-import { AppRoute } from './routes.ts'
+import type { Agenda, Latest } from '#agenda.ts'
+import { planningDays } from '#domain/plan.ts'
+import { localDate } from '#domain/time.ts'
+import type { Interval } from '#domain/time.ts'
+import { clock, dateOf } from '#report.ts'
+import { AppRoute } from '#routes.ts'
+import { GetAgenda } from '#ui/get-agenda.ts'
 
 interface Entry extends Interval {
   readonly key: string

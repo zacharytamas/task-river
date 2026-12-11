@@ -9,9 +9,9 @@ import {
   planInput,
   show,
   span,
-} from './fixtures.ts'
-import { plan } from './plan.ts'
-import type { PlanInput } from './plan.ts'
+} from '#domain/fixtures.ts'
+import { plan } from '#domain/plan.ts'
+import type { PlanInput } from '#domain/plan.ts'
 
 const run = (input: Partial<PlanInput> & Pick<PlanInput, 'now' | 'actions'>) =>
   plan(planInput(input))

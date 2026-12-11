@@ -1,12 +1,12 @@
 /** Builders shared by the domain tests. */
 import { DateTime, Option } from 'effect'
 
-import { ActionId } from './omnifocus.ts'
-import type { Action } from './omnifocus.ts'
-import { DEFAULT_MINUTES } from './plan.ts'
-import type { Placement, PlanInput } from './plan.ts'
-import { wallClock, zone } from './time.ts'
-import type { Interval } from './time.ts'
+import { ActionId } from '#domain/omnifocus.ts'
+import type { Action } from '#domain/omnifocus.ts'
+import { DEFAULT_MINUTES } from '#domain/plan.ts'
+import type { Placement, PlanInput } from '#domain/plan.ts'
+import { wallClock, zone } from '#domain/time.ts'
+import type { Interval } from '#domain/time.ts'
 
 /** A New York wall-clock time, e.g. `at('2026-12-14T08:00')`. */
 export const at = (wall: string) =>

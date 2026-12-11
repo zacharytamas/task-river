@@ -4,6 +4,7 @@ import vitest from 'ultracite/oxlint/vitest'
 
 export default defineConfig({
   extends: [core, vitest],
+  jsPlugins: ['./oxlint-imports.js'],
   env: {
     ...core.env,
     builtin: true,
@@ -13,6 +14,7 @@ export default defineConfig({
     correctness: 'error',
   },
   rules: {
+    'river/canonical-imports': 'error',
     // Effect names a schema and its type alike (`const X = Schema…; type X = typeof X.Type`).
     // TypeScript reports real redeclarations, and Ultracite's ESLint TypeScript preset turns this off too.
     'no-redeclare': 'off',

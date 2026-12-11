@@ -1,9 +1,16 @@
 import { Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { action, at, id, MONDAY_8AM, planInput, span } from './fixtures.ts'
-import type { PlanInput } from './plan.ts'
-import { assess } from './pressure.ts'
+import {
+  action,
+  at,
+  id,
+  MONDAY_8AM,
+  planInput,
+  span,
+} from '#domain/fixtures.ts'
+import type { PlanInput } from '#domain/plan.ts'
+import { assess } from '#domain/pressure.ts'
 
 const run = (input: Partial<PlanInput> & Pick<PlanInput, 'now' | 'actions'>) =>
   assess(planInput(input))

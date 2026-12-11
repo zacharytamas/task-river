@@ -1,10 +1,10 @@
 import { Context, DateTime, Effect, Layer, Schema } from 'effect'
 
-import { SearchEvents } from '../domain/calendar.ts'
-import type { CalendarEvent } from '../domain/calendar.ts'
-import type { Interval } from '../domain/time.ts'
-import { Executor } from './executor.ts'
-import type { ExecutorError } from './executor.ts'
+import { SearchEvents } from '#domain/calendar.ts'
+import type { CalendarEvent } from '#domain/calendar.ts'
+import type { Interval } from '#domain/time.ts'
+import { Executor } from '#services/executor.ts'
+import type { ExecutorError } from '#services/executor.ts'
 
 /** Fastmail reports no paging, so a result this long may be cut short. */
 const LIMIT = 500

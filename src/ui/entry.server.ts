@@ -4,11 +4,11 @@ import { FetchHttpClient } from 'effect/http'
 import { layerHttp } from 'effect/ui/html/HtmlServerHttp'
 import { document } from 'virtual:effect/ui/document'
 
-import { Api } from '../server/api.ts'
-import { LatestAgenda } from '../server/latest.ts'
-import { PlanStore } from '../services/plan-store.ts'
-import { App } from './app.ts'
-import { AppRoute } from './routes.ts'
+import { AppRoute } from '#routes.ts'
+import { Api } from '#server/api.ts'
+import { LatestAgenda } from '#server/latest.ts'
+import { PlanStore } from '#services/plan-store.ts'
+import { App } from '#ui/app.ts'
 
 const Pages = layerHttp(App, {
   routes: AppRoute,

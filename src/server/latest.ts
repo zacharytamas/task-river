@@ -10,10 +10,10 @@ import {
   Semaphore,
 } from 'effect'
 
-import type { Agenda, Latest } from '../agenda.ts'
-import { replan } from '../replan.ts'
-import { LiveServices } from '../services/live.ts'
-import { PlanStore } from '../services/plan-store.ts'
+import type { Agenda, Latest } from '#agenda.ts'
+import { replan } from '#replan.ts'
+import { LiveServices } from '#services/live.ts'
+import { PlanStore } from '#services/plan-store.ts'
 
 /** A plan older than this is refreshed on the next view, and failed reads are retried no sooner. */
 export const FRESH_MILLIS = 30_000

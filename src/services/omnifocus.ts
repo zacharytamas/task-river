@@ -1,9 +1,9 @@
 import { Context, Effect, Layer, Schema } from 'effect'
 
-import { ActionId, Snapshot } from '../domain/omnifocus.ts'
-import type { Action } from '../domain/omnifocus.ts'
-import { Executor } from './executor.ts'
-import type { ExecutorError } from './executor.ts'
+import { ActionId, Snapshot } from '#domain/omnifocus.ts'
+import type { Action } from '#domain/omnifocus.ts'
+import { Executor } from '#services/executor.ts'
+import type { ExecutorError } from '#services/executor.ts'
 
 /** The OmniFocus tag `Slot/Evening`. */
 const EVENING_TAG = 'fgwMbsDcY56'

@@ -4,10 +4,10 @@ import { Effect, Layer, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { describe, expect, it } from 'vitest'
 
-import { Latest } from '../agenda.ts'
-import { MONDAY_8AM } from '../domain/fixtures.ts'
-import { Api } from './api.ts'
-import { LatestAgenda, RefreshFailed } from './latest.ts'
+import { Latest } from '#agenda.ts'
+import { MONDAY_8AM } from '#domain/fixtures.ts'
+import { Api } from '#server/api.ts'
+import { LatestAgenda, RefreshFailed } from '#server/latest.ts'
 
 const latest: Latest = {
   agenda: {

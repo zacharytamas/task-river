@@ -4,9 +4,9 @@ import { BunRuntime, BunServices } from '@effect/platform-bun'
 import { Console, Effect, Layer } from 'effect'
 import { Command } from 'effect/cli'
 
-import { previewReport } from './preview-report.ts'
-import { LiveServices } from './services/live.ts'
-import { PlanStore } from './services/plan-store.ts'
+import { previewReport } from '#preview-report.ts'
+import { LiveServices } from '#services/live.ts'
+import { PlanStore } from '#services/plan-store.ts'
 
 const preview = Command.make('preview', {}, () =>
   previewReport.pipe(

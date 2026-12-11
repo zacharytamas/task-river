@@ -68,6 +68,7 @@ Write code that is **accessible, performant, type-safe, and maintainable**. Focu
 
 ### Code Organization
 
+- Import source modules by their path from `src/` with a leading `#` and the `.ts` extension, e.g. `#domain/plan.ts` or `#routes.ts`
 - Keep functions focused and under reasonable cognitive complexity limits
 - Extract complex conditions into well-named boolean variables
 - Use early returns to reduce nesting, and put braces around every `if` body, including a one-line guard

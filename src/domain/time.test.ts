@@ -1,7 +1,13 @@
 import { DateTime, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { addDays, LocalDate, localDate, wallClock, window } from './time.ts'
+import {
+  addDays,
+  LocalDate,
+  localDate,
+  wallClock,
+  window,
+} from '#domain/time.ts'
 
 const iso = (t: DateTime.DateTime) => DateTime.formatIso(t)
 const day = LocalDate.make
