@@ -6,7 +6,7 @@
     "node": ">=22.22.0"
   },
   "scripts": {
-    "test": "node --test scenarios.mjs evening-test.mjs demo.mjs",
+    "test": "node --test scenarios.mjs evening-test.mjs demo.mjs ledger-test.mjs",
     "preview": "node run.mjs"
   }
 }
