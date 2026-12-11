@@ -18,14 +18,14 @@ export const TaskItem = (
   return AgendaRow(h, task)
     .key(`block:${task.id}`)
     .class(
-      'items-center border-task',
+      'border-b border-muted/25',
       task.placement === 'Active' && 'font-semibold'
     )
     .children(
       h.button
         .class(
-          '-my-1 grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg bg-task/10 text-task',
-          'enabled:hover:bg-task/20 disabled:cursor-wait disabled:bg-muted/10 disabled:text-muted'
+          'group -my-1 -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted',
+          'enabled:hover:text-task focus-visible:text-task disabled:cursor-wait'
         )
         .attr('type', 'button')
         .attr('title', completing ? 'Completing…' : 'Complete in OmniFocus')
@@ -34,10 +34,19 @@ export const TaskItem = (
         .disabled(pending !== null)
         .on('click', TaskMessage.ClickedComplete({ id: task.id, planTime }))
         .children(
-          Icon(h, completing ? mdiProgressHelper : mdiCheck).class(
-            'size-6',
-            completing && 'motion-safe:animate-spin'
-          )
+          completing
+            ? Icon(h, mdiProgressHelper).class(
+                'size-6 text-task motion-safe:animate-spin'
+              )
+            : h.span
+                .class(
+                  'grid size-5 place-items-center rounded-full border-[1.5px] group-disabled:opacity-40'
+                )
+                .children(
+                  Icon(h, mdiCheck).class(
+                    'size-4 opacity-0 group-enabled:group-hover:opacity-100 group-focus-visible:opacity-100'
+                  )
+                )
         )
     )
 }

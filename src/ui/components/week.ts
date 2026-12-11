@@ -20,7 +20,7 @@ export const Week = (
   const items = [...events, ...blocks].toSorted(
     (a, b) => DateTime.toEpochMillis(a.start) - DateTime.toEpochMillis(b.start)
   )
-  return h.div(
+  return h.div.class('mx-auto max-w-2xl').children(
     WeekHeader(h, latest),
     planningDays(now).map((day) =>
       Day(
