@@ -147,7 +147,10 @@ interface State {
   readonly finish: Map<ActionId, number>
   readonly occupied: Span[]
   /** Future blocks that could still stand. Others avoid them unless a deadline needs the time. */
-  readonly held: Map<ActionId, Span>
+  readonly held: Map<
+    ActionId,
+    Span & { readonly prerequisites: ReadonlySet<ActionId> }
+  >
 }
 
 /**
@@ -258,6 +261,18 @@ const release = (p: Planner, a: Action) =>
 
 const holdSavedBlocks = (p: Planner, s: State) => {
   const byId = new Map(p.input.actions.map((a) => [a.id, a]))
+  const prerequisitesOf = (a: Action) => {
+    const ids = new Set(p.predecessors(a))
+    for (const id of ids) {
+      const predecessor = byId.get(id)
+      if (predecessor && !s.result.has(id)) {
+        for (const earlier of p.predecessors(predecessor)) {
+          ids.add(earlier)
+        }
+      }
+    }
+    return ids
+  }
   // Even without competing tasks, some prerequisites cannot finish in time.
   const finishes = new Map(s.finish)
   const floor = (a: Action): number =>
@@ -292,7 +307,7 @@ const holdSavedBlocks = (p: Planner, s: State) => {
       p.windowsFor(a).some((w) => within(b, w)) &&
       !s.occupied.some((o) => overlaps(o, b))
     ) {
-      s.held.set(id, b)
+      s.held.set(id, { ...b, prerequisites: prerequisitesOf(a) })
     }
   }
 }
@@ -317,7 +332,10 @@ const chooseSlot = (
 ): Span | undefined => {
   const due = p.deadline(a)
   const windows = p.windowsFor(a)
-  const others = [...s.held].filter(([id]) => id !== a.id).map(([, b]) => b)
+  // A dependent can only keep its reservation if this work fits before it.
+  const others = [...s.held]
+    .filter(([id, b]) => id !== a.id && !b.prerequisites.has(a.id))
+    .map(([, b]) => b)
   const polite = earliest(floor, p.length(a), windows, [
     ...s.occupied,
     ...others,
@@ -407,6 +425,12 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
     }
     s.result.set(a.id, placementFor(prioritized, s, a))
     s.held.delete(a.id)
+    const finish = s.finish.get(a.id) ?? Infinity
+    for (const [id, block] of s.held) {
+      if (block.prerequisites.has(a.id) && finish > block.start) {
+        s.held.delete(id)
+      }
+    }
   }
   return s.result
 }

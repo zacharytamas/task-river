@@ -489,6 +489,74 @@ describe('saved reservations', () => {
     }
   )
 
+  it('releases a saved block when its prerequisites need the same opening', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('a', { minutes: 60 }),
+        action('c', { minutes: 90 }),
+        action('b', { minutes: 30, predecessorIds: [id('a'), id('c')] }),
+      ],
+      savedBlocks: new Map([
+        [id('b'), span('2026-12-14T09:30', '2026-12-14T10:00')],
+      ]),
+      busy: [span('2026-12-14T11:00', '2026-12-21T00:00')],
+    })
+    expect(
+      ['a', 'c', 'b'].map((key) => show(result.get(id(key))))
+    ).toStrictEqual([
+      { _tag: 'Scheduled', block: '2026-12-14T08:00–09:00' },
+      { _tag: 'Scheduled', block: '2026-12-14T09:00–10:30' },
+      { _tag: 'Scheduled', block: '2026-12-14T10:30–11:00' },
+    ])
+  })
+
+  it('keeps unrelated reservations while making room for a prerequisite through a group', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('prep', { minutes: 60 }),
+        action('group', { kind: 'actionGroup', predecessorIds: [id('prep')] }),
+        action('dependent', { minutes: 30, predecessorIds: [id('group')] }),
+        action('other', { minutes: 30 }),
+      ],
+      savedBlocks: new Map([
+        [id('other'), span('2026-12-14T08:30', '2026-12-14T09:00')],
+        [id('dependent'), span('2026-12-14T09:00', '2026-12-14T09:30')],
+      ]),
+    })
+    expect(show(result.get(id('other')))).toMatchObject({
+      block: '2026-12-14T08:30–09:00',
+    })
+    expect(show(result.get(id('prep')))).toMatchObject({
+      block: '2026-12-14T09:00–10:00',
+    })
+    expect(show(result.get(id('dependent')))).toMatchObject({
+      block: '2026-12-14T10:00–10:30',
+    })
+  })
+
+  it('frees a dependent hold for other work once the actual prerequisite runs later', () => {
+    const result = run({
+      now: MONDAY_8AM,
+      actions: [
+        action('prep', { minutes: 60 }),
+        action('other', { minutes: 90 }),
+        action('dependent', { minutes: 30, predecessorIds: [id('prep')] }),
+      ],
+      savedBlocks: new Map([
+        [id('prep'), span('2026-12-14T10:00', '2026-12-14T11:00')],
+        [id('dependent'), span('2026-12-14T09:00', '2026-12-14T09:30')],
+      ]),
+    })
+    expect(show(result.get(id('other')))).toMatchObject({
+      block: '2026-12-14T08:00–09:30',
+    })
+    expect(show(result.get(id('dependent')))).toMatchObject({
+      block: '2026-12-14T11:00–11:30',
+    })
+  })
+
   it('leaves a valid reservation in place even when flexible work runs out of alternatives', () => {
     const result = run({
       now: MONDAY_8AM,
