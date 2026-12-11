@@ -3,15 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test ./src/scenarios.mjs ./src/evening-test.mjs ./src/demo.mjs ./src/ledger-test.mjs",
-    "preview": "bun src/run.mjs",
+    "test": "bun test ./src/scenarios.ts ./src/evening-test.ts ./src/demo.ts ./src/ledger-test.ts",
+    "preview": "bun src/run.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks",
+    "typecheck": "tsc"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
     "lint-staged": "^17.6.3",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",

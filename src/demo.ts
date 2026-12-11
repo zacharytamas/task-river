@@ -1,8 +1,14 @@
-import plan from './preview.ts'
+import plan, { type Snapshot, type Task } from './preview.ts'
 import assert from 'node:assert/strict'
 // Offsets here are minutes past midnight on one example day.
-const task = (id, props = {}) => ({ id, title: id, after: [], minutes: 10, ...props })
-const input = {
+const task = (id: string, props: Partial<Task> = {}): Task => ({
+  id,
+  title: id,
+  after: [],
+  minutes: 10,
+  ...props,
+})
+const input: Snapshot = {
   now: 540,
   windows: [
     [360, 1380],
@@ -19,7 +25,7 @@ const input = {
   completed: [],
   complete: true,
 }
-for (const policy of ['direct', 'chain']) {
+for (const policy of ['direct', 'chain'] as const) {
   const r = plan({ ...input, policy })
   console.log(
     policy,
@@ -47,9 +53,9 @@ const next = plan({
   owned,
   tasks: [...input.tasks, task('new-overdue', { due: 500 })],
 })
-assert.equal(next.blocks[0].start, 540)
-assert.equal(next.blocks[1].id, 'new-overdue')
-assert.equal(next.blocks[1].start, 550)
+assert.equal(next.blocks[0]!.start, 540)
+assert.equal(next.blocks[1]!.id, 'new-overdue')
+assert.equal(next.blocks[1]!.start, 550)
 const after = plan({
   ...input,
   now: 580,
