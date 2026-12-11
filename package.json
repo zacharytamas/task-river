@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test ./src/scenarios.ts ./src/evening-test.ts ./src/demo.ts ./src/ledger-test.ts",
+    "test": "vitest run",
     "preview": "bun src/run.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
@@ -22,7 +22,8 @@
     "oxlint": "^1.96.0",
     "tsrs": "7.1.0-beta.tsrs5",
     "typescript": "^7.0.2",
-    "ultracite": "8.3.2"
+    "ultracite": "8.3.2",
+    "vitest": "^5.1.2"
   },
   "lint-staged": {
     "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css,scss,less,vue,svelte,astro,html,md,mdx,yaml,yml,graphql,gql}": [
