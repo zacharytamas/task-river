@@ -155,6 +155,72 @@ describe('the latest plan', () => {
     expect([result.callsSoon, result.callsLater]).toStrictEqual([1, 2])
   })
 
+  it('shares a cold-start failure with queued callers and backs off from the failure time', async () => {
+    const result = await run(
+      Effect.gen(function* outage() {
+        const fake = yield* fakeRead
+        const { get } = yield* readOnly(fake.read)
+        const requests = yield* Effect.forkChild(
+          Effect.all([Effect.flip(get), Effect.flip(get)], {
+            concurrency: 'unbounded',
+          })
+        )
+        yield* later(10_000)
+        yield* Deferred.succeed(fake.release, 'fail')
+        const failures = yield* Fiber.join(requests)
+        yield* later(FRESH_MILLIS - 1)
+        yield* Effect.flip(get)
+        const before = yield* Ref.get(fake.calls)
+        yield* later(2)
+        yield* Effect.flip(get)
+        return { failures, before, after: yield* Ref.get(fake.calls) }
+      })
+    )
+    expect(result.failures.map((e) => e.message)).toStrictEqual([
+      'Executor is down',
+      'Executor is down',
+    ])
+    expect([result.before, result.after]).toStrictEqual([1, 2])
+  })
+
+  it('keeps refreshing during a slow save without delaying the next eligible read', async () => {
+    const result = await run(
+      Effect.gen(function* slowSave() {
+        const gate = yield* Deferred.make<undefined>()
+        const store = {
+          load: Effect.succeedSome(agendaAt(MONDAY_8AM, 'saved')),
+          save: () => Deferred.await(gate),
+        }
+        const fake = yield* fakeRead
+        yield* Deferred.succeed(fake.release, 'ok')
+        const { get } = yield* makeLatest(
+          () => fake.read,
+          store,
+          () => Effect.die('unexpected write')
+        )
+        yield* later(FRESH_MILLIS + 1)
+        yield* get
+        yield* Deferred.await(fake.done)
+        yield* later(FRESH_MILLIS + 1)
+        const during = yield* get
+        const callsDuring = yield* Ref.get(fake.calls)
+        yield* Deferred.succeed(gate, undefined)
+        yield* later(0)
+        const after = yield* get
+        yield* later(0)
+        return {
+          during,
+          after,
+          callsDuring,
+          callsAfter: yield* Ref.get(fake.calls),
+        }
+      })
+    )
+    expect(result.during.refreshing).toBeTruthy()
+    expect(result.after.refreshing).toBeTruthy()
+    expect([result.callsDuring, result.callsAfter]).toStrictEqual([1, 2])
+  })
+
   it('fails the first read when nothing is saved and the read fails', async () => {
     const error = await run(
       Effect.gen(function* firstFails() {
@@ -287,6 +353,39 @@ describe('completing a planned action', () => {
     })
     expect(result.during.agenda.headline).not.toContain(block.title)
     expect(result.after.agenda.signal).toBe('ROOM')
+  })
+
+  it('discards a pre-completion result queued to publish while the write holds the lock', async () => {
+    const store = storeWith(saved)
+    const latest = await run(
+      Effect.gen(function* queuedRead() {
+        const writing = yield* Deferred.make<undefined>()
+        const written = yield* Deferred.make<undefined>()
+        const write = () =>
+          Deferred.succeed(writing, undefined).pipe(
+            Effect.andThen(Deferred.await(written))
+          )
+        const fake = yield* fakeRead
+        const refresh = (current: Option.Option<Agenda>) =>
+          Option.getOrThrow(current) === saved
+            ? fake.read.pipe(Effect.as(saved))
+            : Effect.never
+        const { get, complete } = yield* makeLatest(refresh, store, write)
+        yield* later(FRESH_MILLIS + 1)
+        yield* get
+        const completion = yield* Effect.forkChild(complete(input))
+        yield* Deferred.await(writing)
+        yield* Deferred.succeed(fake.release, 'ok')
+        yield* Deferred.await(fake.done)
+        yield* later(0)
+        yield* Deferred.succeed(written, undefined)
+        yield* Fiber.join(completion)
+        yield* later(0)
+        return yield* get
+      })
+    )
+    expect(latest.agenda).toMatchObject({ signal: 'PENDING', blocks: [] })
+    expect(store.save).toHaveBeenCalledExactlyOnceWith(latest.agenda)
   })
 
   it('lets another task finish during a stalled read and discards the superseded read', async () => {
