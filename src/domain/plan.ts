@@ -146,11 +146,6 @@ interface State {
   /** When each placed action's work ends, for the work that waits on it. */
   readonly finish: Map<ActionId, number>
   readonly occupied: Span[]
-  /** Future blocks that could still stand. Others avoid them unless a deadline needs the time. */
-  readonly held: Map<
-    ActionId,
-    Span & { readonly prerequisites: ReadonlySet<ActionId> }
-  >
 }
 
 /**
@@ -259,60 +254,32 @@ const markHolds = (p: Planner, s: State) => {
 const release = (p: Planner, a: Action) =>
   ms(Option.getOrElse(a.effectiveDeferDate, () => p.input.now))
 
-const holdSavedBlocks = (p: Planner, s: State) => {
-  const byId = new Map(p.input.actions.map((a) => [a.id, a]))
-  const prerequisitesOf = (a: Action) => {
-    const ids = new Set(p.predecessors(a))
-    for (const id of ids) {
-      const predecessor = byId.get(id)
-      if (predecessor && !s.result.has(id)) {
-        for (const earlier of p.predecessors(predecessor)) {
-          ids.add(earlier)
-        }
-      }
+const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
+  const blocks = new Map<ActionId, Span>()
+  for (const a of pending) {
+    const saved = p.input.savedBlocks.get(a.id)
+    if (!saved || a.kind === 'actionGroup') {
+      continue
     }
-    return ids
-  }
-  // Even without competing tasks, some prerequisites cannot finish in time.
-  const finishes = new Map(s.finish)
-  const floor = (a: Action): number =>
-    Math.max(p.now, release(p, a), ...p.predecessors(a).map(earliestFinish))
-  const earliestFinish = (id: ActionId): number => {
-    const known = finishes.get(id)
-    if (known !== undefined) {
-      return known
-    }
-    const a = byId.get(id)
-    if (!a || s.result.has(id)) {
-      return Infinity
-    }
-    const start = floor(a)
-    const end =
-      a.kind === 'actionGroup'
-        ? start
-        : (earliest(start, p.length(a), p.windowsFor(a), s.occupied)?.end ??
-          Infinity)
-    finishes.set(id, end)
-    return end
-  }
-  for (const [id, block] of p.input.savedBlocks) {
-    const a = byId.get(id)
-    const b = span(block)
+    const b = span(saved)
     if (
-      a &&
-      !s.result.has(id) &&
       b.start < p.stabilityEnd &&
       b.end - b.start === p.length(a) &&
-      b.start >= floor(a) &&
+      b.start >= Math.max(p.now, release(p, a)) &&
       p.windowsFor(a).some((w) => within(b, w)) &&
       !s.occupied.some((o) => overlaps(o, b))
     ) {
-      s.held.set(id, { ...b, prerequisites: prerequisitesOf(a) })
+      blocks.set(a.id, b)
     }
   }
+  return blocks
 }
 
-type Prioritized = Planner & { readonly deadline: (a: Action) => number }
+type Prioritized = Planner & {
+  readonly deadline: (a: Action) => number
+  readonly saved: ReadonlyMap<ActionId, Span>
+  readonly held: Map<ActionId, Span>
+}
 
 /** Earliest deadline first, then evening-only work, then OmniFocus order. */
 const byUrgency = (p: Prioritized) => {
@@ -332,30 +299,32 @@ const chooseSlot = (
 ): Span | undefined => {
   const due = p.deadline(a)
   const windows = p.windowsFor(a)
-  // A dependent can only keep its reservation if this work fits before it.
-  const others = [...s.held]
-    .filter(([id, b]) => id !== a.id && !b.prerequisites.has(a.id))
+  if (due < p.now) {
+    // Overdue: the earliest legal time, moving flexible work aside.
+    return earliest(floor, p.length(a), windows, s.occupied)
+  }
+  const onTime = (b: Span | undefined) => b !== undefined && b.end <= due
+  const own = p.saved.get(a.id)
+  const ownStands =
+    own !== undefined &&
+    own.start >= floor &&
+    !s.occupied.some((o) => overlaps(o, own))
+  if (ownStands && onTime(own)) {
+    return own
+  }
+  const others = [...p.held]
+    .filter(([id]) => id !== a.id && !s.result.has(id))
     .map(([, b]) => b)
   const polite = earliest(floor, p.length(a), windows, [
     ...s.occupied,
     ...others,
   ])
-  const pushy = earliest(floor, p.length(a), windows, s.occupied)
-  if (due < p.now) {
-    // Overdue: the earliest legal time, moving flexible work aside.
-    return pushy
-  }
-  const onTime = (b: Span | undefined) => b !== undefined && b.end <= due
-  const own = s.held.get(a.id)
-  const ownStands =
-    own !== undefined &&
-    own.start >= floor &&
-    !s.occupied.some((o) => overlaps(o, own))
-  if (ownStands && (onTime(own) || !onTime(pushy))) {
-    return own
-  }
   if (due === Infinity || onTime(polite)) {
     return polite
+  }
+  const pushy = earliest(floor, p.length(a), windows, s.occupied)
+  if (ownStands && !onTime(pushy)) {
+    return own
   }
   const pushyIsEarlier =
     pushy !== undefined && (!polite || pushy.end < polite.end)
@@ -394,27 +363,13 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   return { _tag: tag, block: interval(chosen) }
 }
 
-export const plan = (input: PlanInput): Map<ActionId, Placement> => {
-  const p = makePlanner(input)
+const place = (p: Prioritized, fixed: State, ordered: readonly Action[]) => {
   const s: State = {
-    result: new Map(),
-    finish: new Map(),
-    occupied: input.busy.map(span),
-    held: new Map(),
+    result: new Map(fixed.result),
+    finish: new Map(fixed.finish),
+    occupied: [...fixed.occupied],
   }
-  markActive(p, s)
-  markHolds(p, s)
-  const remaining = input.actions.filter((a) => !s.result.has(a.id))
-  for (const id of cycleIds(remaining)) {
-    s.result.set(id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
-  }
-  holdSavedBlocks(p, s)
-  const pending = remaining.filter((a) => !s.result.has(a.id))
-  const prioritized = {
-    ...p,
-    deadline: deadlines(pending, p.predecessors, p.length),
-  }
-  pending.sort(byUrgency(prioritized))
+  const pending = [...ordered]
   while (pending.length > 0) {
     const next = pending.findIndex((a) =>
       p.predecessors(a).every((id) => s.result.has(id))
@@ -423,14 +378,52 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
     if (!a) {
       throw new Error('Unresolved cycle in the planning graph')
     }
-    s.result.set(a.id, placementFor(prioritized, s, a))
-    s.held.delete(a.id)
-    const finish = s.finish.get(a.id) ?? Infinity
-    for (const [id, block] of s.held) {
-      if (block.prerequisites.has(a.id) && finish > block.start) {
-        s.held.delete(id)
-      }
+    s.result.set(a.id, placementFor(p, s, a))
+    const held = p.held.get(a.id)
+    if (held && s.finish.get(a.id) !== held.end) {
+      p.held.delete(a.id)
     }
   }
   return s.result
+}
+
+export const plan = (input: PlanInput): Map<ActionId, Placement> => {
+  const p = makePlanner(input)
+  const fixed: State = {
+    result: new Map(),
+    finish: new Map(),
+    occupied: input.busy.map(span),
+  }
+  markActive(p, fixed)
+  markHolds(p, fixed)
+  const remaining = input.actions.filter((a) => !fixed.result.has(a.id))
+  const cyclic = new Set(cycleIds(input.actions))
+  // Active and held actions can break a cycle for placement.
+  const cycles = [...cyclic].some((id) => fixed.result.has(id))
+    ? cycleIds(remaining)
+    : cyclic
+  for (const id of cycles) {
+    fixed.result.set(id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
+  }
+  const pending = remaining.filter((a) => !fixed.result.has(a.id))
+  const saved = eligibleBlocks(p, fixed, pending)
+  const prioritized = {
+    ...p,
+    deadline: deadlines(
+      input.actions.filter((a) => !cyclic.has(a.id)),
+      p.predecessors,
+      p.length
+    ),
+    saved,
+    held: new Map(saved),
+  }
+  pending.sort(byUrgency(prioritized))
+  // Reconsider earlier choices after a reservation falls through. Each retry drops at least one hold.
+  for (;;) {
+    const before = prioritized.held.size
+    const result = place(prioritized, fixed, pending)
+    if (prioritized.held.size === before) {
+      return result
+    }
+  }
 }
