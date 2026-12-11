@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openLedger } from './ledger.mjs'
+import { openLedger } from './ledger.ts'
 import { river, marker } from './sync.ts'
 
 test('hard exit after simulated remote create: new process recovers, later runs cannot resend', (t) => {
@@ -12,7 +12,7 @@ test('hard exit after simulated remote create: new process recovers, later runs 
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const path = join(dir, 'state.sqlite'),
     remote = join(dir, 'fixture.json')
-  const script = `import {openLedger} from ${JSON.stringify(new URL('./ledger.mjs', import.meta.url).href)};import {writeFileSync} from 'node:fs';const l=openLedger(process.argv[1]);const c=l.claim('A');if(!c.maySend)throw Error('unexpected prior claim');writeFileSync(process.argv[2],JSON.stringify({id:'original',description:'task-river:v1:'+c.intent.key,calendarIds:{C4B26:true}}));process.kill(process.pid,'SIGKILL');`
+  const script = `import {openLedger} from ${JSON.stringify(new URL('./ledger.ts', import.meta.url).href)};import {writeFileSync} from 'node:fs';const l=openLedger(process.argv[1]);const c=l.claim('A');if(!c.maySend)throw Error('unexpected prior claim');writeFileSync(process.argv[2],JSON.stringify({id:'original',description:'task-river:v1:'+c.intent.key,calendarIds:{C4B26:true}}));process.kill(process.pid,'SIGKILL');`
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, path, remote])
   assert.equal(child.signal, 'SIGKILL')
   const l = openLedger(path)
