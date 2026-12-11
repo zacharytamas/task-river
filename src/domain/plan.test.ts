@@ -374,6 +374,7 @@ describe('work that cannot be placed', () => {
           availability: { blocked: true, reasons: ['unknown'] },
         }),
         action('garbled', { estimatedMinutes: { _tag: 'Unreadable' } }),
+        action('self', { predecessorIds: [id('self')] }),
         action('x', { predecessorIds: [id('y')] }),
         action('y', { predecessorIds: [id('x')] }),
       ],
@@ -390,6 +391,7 @@ describe('work that cannot be placed', () => {
       'after-held': { _tag: 'WaitsOn', id: id('held') },
       mystery: { _tag: 'BlockedUnexplained' },
       garbled: { _tag: 'UnreadableEstimate' },
+      self: { _tag: 'Cycle' },
       x: { _tag: 'Cycle' },
       y: { _tag: 'Cycle' },
     })

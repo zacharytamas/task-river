@@ -1,5 +1,6 @@
-import { DateTime, Graph, Option, Schema } from 'effect'
+import { DateTime, Option, Schema } from 'effect'
 
+import { cycleIds } from '#domain/cycles.ts'
 import { ActionId } from '#domain/omnifocus.ts'
 import type { Action } from '#domain/omnifocus.ts'
 import { addDays, Interval, localDate, window } from '#domain/time.ts'
@@ -252,30 +253,6 @@ const markHolds = (p: Planner, s: State) => {
   }
 }
 
-const markCycles = (p: Planner, s: State) => {
-  const pending = p.input.actions.filter((a) => !s.result.has(a.id))
-  const graph = Graph.directed<ActionId, undefined>((g) => {
-    const nodes = new Map(pending.map((a) => [a.id, Graph.addNode(g, a.id)]))
-    for (const a of pending) {
-      for (const id of p.predecessors(a)) {
-        const from = nodes.get(id)
-        const to = nodes.get(a.id)
-        if (from !== undefined && to !== undefined) {
-          Graph.addEdge(g, from, to, undefined)
-        }
-      }
-    }
-  })
-  for (const component of Graph.stronglyConnectedComponents(graph)) {
-    for (const node of component) {
-      if (component.length > 1 || Graph.hasEdge(graph, node, node)) {
-        const id = Option.getOrThrow(Graph.getNode(graph, node))
-        s.result.set(id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
-      }
-    }
-  }
-}
-
 const release = (p: Planner, a: Action) =>
   ms(Option.getOrElse(a.effectiveDeferDate, () => p.input.now))
 
@@ -409,9 +386,12 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
   }
   markActive(p, s)
   markHolds(p, s)
-  markCycles(p, s)
+  const remaining = input.actions.filter((a) => !s.result.has(a.id))
+  for (const id of cycleIds(remaining)) {
+    s.result.set(id, { _tag: 'Unplaceable', reason: { _tag: 'Cycle' } })
+  }
   holdSavedBlocks(p, s)
-  const pending = input.actions.filter((a) => !s.result.has(a.id))
+  const pending = remaining.filter((a) => !s.result.has(a.id))
   const prioritized = {
     ...p,
     deadline: deadlines(pending, p.predecessors, p.length),
