@@ -2,10 +2,7 @@
 import type { Html } from 'effect/ui/html'
 
 import type { AgendaEvent } from '#agenda.ts'
-import { clockRange } from '#report.ts'
+import { AgendaRow } from '#ui/components/agenda-row.ts'
 
 export const EventItem = <M>(h: Html.H<M>, event: AgendaEvent) =>
-  h.li
-    .key(`event:${event.id}`)
-    .class('event')
-    .children(h.time(clockRange(event)), h.span(event.title))
+  AgendaRow(h, event).key(`event:${event.id}`).class('border-event text-muted')

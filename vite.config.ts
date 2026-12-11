@@ -1,8 +1,10 @@
+import tailwindcss from '@tailwindcss/vite'
 import { plugin } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [
+    tailwindcss(),
     plugin({ entry: '/src/ui/entry.server.ts', serverOutDir: 'dist/server' }),
   ],
   build: { outDir: 'dist/client' },
