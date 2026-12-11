@@ -10,7 +10,9 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "prepare": "git config core.hooksPath .githooks && effect-tsgo patch --tsrs",
-    "typecheck": "tsrs"
+    "typecheck": "tsrs",
+    "check": "ultracite check",
+    "fix": "ultracite fix"
   },
   "devDependencies": {
     "@effect/tsgo": "0.74.1",
@@ -19,14 +21,13 @@
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "tsrs": "7.1.0-beta.tsrs5",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "ultracite": "8.3.2"
   },
   "lint-staged": {
-    "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}": [
-      "oxlint --fix",
-      "oxfmt"
-    ],
-    "*.{json,jsonc,md,yml,yaml}": "oxfmt --no-error-on-unmatched-pattern"
+    "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css,scss,less,vue,svelte,astro,html,md,mdx,yaml,yml,graphql,gql}": [
+      "bunx ultracite fix"
+    ]
   },
   "engines": {
     "bun": ">=1.4.5"
