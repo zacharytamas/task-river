@@ -7,9 +7,12 @@
   },
   "scripts": {
     "test": "bun test ./scenarios.mjs ./evening-test.mjs ./demo.mjs ./ledger-test.mjs",
-    "preview": "bun run.mjs"
+    "preview": "bun run.mjs",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix"
   },
   "devDependencies": {
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2"
   }
 }
