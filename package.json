@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test ./scenarios.mjs ./evening-test.mjs ./demo.mjs ./ledger-test.mjs",
-    "preview": "bun run.mjs",
+    "test": "bun test ./src/scenarios.mjs ./src/evening-test.mjs ./src/demo.mjs ./src/ledger-test.mjs",
+    "preview": "bun src/run.mjs",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",

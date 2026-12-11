@@ -18,6 +18,6 @@ Daily windows are 06:00–23:00 America/New_York. `Slot/Evening` tasks must fit 
 
 ## Before writes
 
-The live preview assumes no prior scheduler writes. `ledger.mjs` stores a unique marker in SQLite before a create. Only the first claim may send. After an interruption, a new process can bind the original event ID only when a complete lookup finds exactly one matching marker on Task River. No match is not permission to retry. `bun run test` exercises a hard process exit with a calendar fixture. The same recovery path has also been exercised against one disposable Fastmail event.
+The live preview assumes no prior scheduler writes. `src/ledger.mjs` stores a unique marker in SQLite before a create. Only the first claim may send. After an interruption, a new process can bind the original event ID only when a complete lookup finds exactly one matching marker on Task River. No match is not permission to retry. `bun run test` exercises a hard process exit with a calendar fixture. The same recovery path has also been exercised against one disposable Fastmail event.
 
 The ledger is not yet wired into a scheduled writer. Before a real-task pilot, connect it to inventory reads across runs, handle completion and recurring occurrences, and verify locking, backoff, and narrowly scoped approvals.
