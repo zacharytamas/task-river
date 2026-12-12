@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
     "target": "esnext",
-    "lib": ["esnext"],
+    "lib": ["esnext", "dom", "dom.iterable"],
     "module": "preserve",
     "moduleResolution": "bundler",
     "moduleDetection": "force",
@@ -10,11 +10,12 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
     "skipLibCheck": true,
-    "types": ["bun"],
+    "types": ["bun", "vite/client", "effect/ui/html/HtmlServerViteDocument"],
     "plugins": [
       {
         "name": "@effect/language-service"

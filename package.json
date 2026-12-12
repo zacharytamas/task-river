@@ -5,6 +5,9 @@
   "scripts": {
     "test": "vitest run",
     "preview": "bun src/main.ts preview",
+    "dev": "vite",
+    "build": "vite build",
+    "start": "NODE_ENV=production bun serve.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
@@ -27,6 +30,7 @@
     "tsrs": "7.1.0-beta.tsrs9",
     "typescript": "^7.0.2",
     "ultracite": "8.3.2",
+    "vite": "8.4.0",
     "vitest": "^5.1.2"
   },
   "lint-staged": {

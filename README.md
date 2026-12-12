@@ -1,12 +1,14 @@
 # Task River
 
-Task River shows how your remaining OmniFocus work fits around Fastmail events. It reads both through Executor on this Mac and saves the plan locally. It never edits tasks or calendar events.
+Task River shows how your remaining OmniFocus work fits around Fastmail events. It reads both through Executor on this Mac and saves the plan locally. It never edits tasks or calendar events. You can view the plan on the web or in the terminal.
 
 ## Run
 
 Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit hook in `.githooks/`, which runs `ultracite fix` on staged files, and patches tsrs with the Effect language service from `@effect/tsgo`.
 
 `bun run preview` prints the plan for today and tomorrow and its signal: ROOM, TIGHT, or SLIPPING. It needs `EXECUTOR_TOKEN` from your local secret provider and Executor listening on `127.0.0.1:4789`. Set `EXECUTOR_URL` to use another loopback address. The output names your tasks; do not commit it.
+
+`bun run dev` serves the week page at `http://127.0.0.1:5173` with Vite. `bun run build` then `bun run start` serves the built page at `http://127.0.0.1:4790` (set `PORT` to change it). Both listen only on this Mac; reach them from a phone with `tailscale serve`. The server needs the same `EXECUTOR_TOKEN`. It answers with the last saved plan at once; when that plan is more than 30 seconds old it reads OmniFocus and Fastmail again in the background, and the page picks up the new plan a few seconds later. Only the first read, with nothing saved, waits.
 
 Each plan is saved to `state/plan`, which Git ignores and which holds your task names. The next plan keeps that plan's blocks for today and tomorrow where they are unless a deadline needs them moved. Deleting the file is safe: the next read starts over.
 
@@ -29,5 +31,6 @@ The signal is SLIPPING when the plan misses an upcoming deadline. It is TIGHT wh
 
 - `src/domain/`: pure planning. Schemas for OmniFocus and Fastmail data, the planner, and the pressure assessment.
 - `src/services/`: Effect services for Executor, OmniFocus, and the calendar.
-- `src/read-plan.ts` reads both sources and plans, and `src/replan.ts` plans against the saved plan and saves the new one. `src/report.ts` renders it as text, and `src/agenda.ts` as JSON.
+- `src/read-plan.ts` reads both sources and plans, and `src/replan.ts` plans against the saved plan and saves the new one. `src/report.ts` renders it as text, and `src/agenda.ts` as the JSON the page reads.
+- `src/server/api.ts` serves that JSON, and `src/server/latest.ts` keeps the newest plan and refreshes it. `src/ui/` is the `effect/ui` page, built by Vite (`vite.config.ts`, `index.html`), and `serve.ts` runs the build.
 - `src/main.ts` is the CLI.
