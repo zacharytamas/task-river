@@ -91,7 +91,7 @@ describe('reading the plan', () => {
     expect(lines[0]?.startsWith('ROOM: ')).toBeTruthy()
     expect(lines.slice(start + 1, start + 3)).toStrictEqual([
       '  Mon 08:45–09:00  Call the bank',
-      '  Mon 18:00–18:05  Read chapter (no estimate)',
+      '  Mon 17:00–17:05  Read chapter (no estimate)',
     ])
   })
 
@@ -109,7 +109,7 @@ describe('reading the plan', () => {
       back.blocks.map((b) => [b.title, time(b.start), b.placement, b.estimated])
     ).toStrictEqual([
       ['Call the bank', '2026-12-14T13:45:00.000Z', 'Scheduled', true],
-      ['Read chapter', '2026-12-14T23:00:00.000Z', 'Scheduled', false],
+      ['Read chapter', '2026-12-14T22:00:00.000Z', 'Scheduled', false],
     ])
   })
 

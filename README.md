@@ -24,7 +24,7 @@ Each plan is saved to `state/plan`, which Git ignores and which holds your task 
 
 ## How it plans
 
-- Blocks go between 06:00 and 23:00 America/New_York. Tasks tagged `Slot/Evening` must fit between 18:00 and 23:00.
+- Blocks go between 06:00 and 23:00 America/New_York. Tasks tagged `Slot/Evening` must fit between 17:00 and 23:00.
 - A task with no estimate gets five minutes.
 - Blocks avoid timed events on every calendar. All-day events never block time.
 - A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.

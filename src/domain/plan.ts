@@ -16,7 +16,7 @@ export const DEFAULT_MINUTES = 5
 /** Where any block may go on `day`. */
 export const dayWindow = (day: LocalDate) => window(day, '06:00', '23:00')
 /** Where an evening-only block may go on `day`. */
-export const eveningWindow = (day: LocalDate) => window(day, '18:00', '23:00')
+export const eveningWindow = (day: LocalDate) => window(day, '17:00', '23:00')
 /** The local days the plan covers, starting today. */
 export const planningDays = (now: DateTime.Utc) => {
   const today = localDate(now)
