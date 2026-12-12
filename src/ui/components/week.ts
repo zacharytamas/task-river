@@ -8,9 +8,16 @@ import { dayWindow, planningDays } from '#domain/plan.ts'
 import { usableOpenings } from '#domain/pressure.ts'
 import { addDays, byStart, midnight } from '#domain/time.ts'
 import type { LocalDate } from '#domain/time.ts'
-import type { TaskMessage } from '#ui/complete-task.ts'
+import type { AgendaTab, AppMessage } from '#ui/app-message.ts'
+import { AgendaTabs } from '#ui/components/agenda-tabs.ts'
 import { Day } from '#ui/components/day.ts'
 import { WeekHeader } from '#ui/components/week-header.ts'
+
+const daySlice = {
+  Today: [0, 1],
+  Tomorrow: [1, 2],
+  Later: [2],
+} as const satisfies Record<AgendaTab, readonly [number, number?]>
 
 const itemsForDay = (
   day: LocalDate,
@@ -47,17 +54,24 @@ const itemsForDay = (
 }
 
 export const Week = (
-  h: Html.H<typeof TaskMessage.Type>,
+  h: Html.H<typeof AppMessage.Type>,
   latest: Latest,
-  pending: ActionId | null
+  pending: ActionId | null,
+  tab: AgendaTab
 ) => {
   const { events, blocks, now } = latest.agenda
   const planTime = DateTime.toEpochMillis(now)
   const items = [...events, ...blocks].toSorted(byStart)
   return h.div.class('mx-auto max-w-2xl').children(
     WeekHeader(h, latest),
-    planningDays(now).map((day) =>
-      Day(h, day, itemsForDay(day, now, items), planTime, pending)
+    AgendaTabs(
+      h,
+      tab,
+      planningDays(now)
+        .slice(...daySlice[tab])
+        .map((day) =>
+          Day(h, day, itemsForDay(day, now, items), planTime, pending)
+        )
     )
   )
 }
