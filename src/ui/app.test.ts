@@ -61,6 +61,32 @@ const scene = (run: (s: Effect.Success<typeof page>) => void) =>
   Effect.runPromise(page.pipe(Effect.map(run), Effect.scoped))
 
 describe('the week page', () => {
+  it('offers an app link instead of a completion button for an external task', async () => {
+    const external = { label: 'OmniFocus', href: 'omnifocus:///task/bank' }
+    const link = HtmlLocator.role('link', {
+      name: 'Open Call the bank in OmniFocus',
+    })
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            blocks: agenda.blocks.map((b) => ({ ...b, external })),
+          },
+          scope: 'test',
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
+          .expect(completeBank)
+          .toBeAbsent()
+          .expect(link)
+          .toHaveAttribute('href', external.href)
+      })
+    ).resolves.toBeUndefined()
+  })
+
   it('shows the signal, then each tab with only its day', async () => {
     await expect(
       scene((s) => {
@@ -527,7 +553,8 @@ describe('the week page', () => {
 
   it.each([
     [204, null],
-    [422, 'Could not verify this occurrence. Complete it in OmniFocus.'],
+    [409, 'The plan changed. Check the updated task before completing it.'],
+    [422, 'This task changed. Check the updated agenda before trying again.'],
     [502, 'Could not confirm completion. Check OmniFocus before trying again.'],
   ] as const)(
     'posts once and refreshes after a %i response',
@@ -554,7 +581,13 @@ describe('the week page', () => {
                   blocks: problem === null ? [] : agenda.blocks,
                   headline: 'Plan refreshed',
                 }
-              : agenda,
+              : {
+                  ...agenda,
+                  blocks: agenda.blocks.map((b) => ({
+                    ...b,
+                    completionRevision: 'button',
+                  })),
+                },
             scope: 'test',
             revision: 'one',
             refreshing: false,
@@ -588,7 +621,7 @@ describe('the week page', () => {
         )
       )
       expect(requests).toStrictEqual([
-        ['POST', '/api/tasks/complete', { id: 'bank', revision: 'one' }],
+        ['POST', '/api/tasks/complete', { id: 'bank', revision: 'button' }],
       ])
     }
   )

@@ -26,6 +26,7 @@ export const Action = Schema.Struct({
   id: ActionId,
   name: Schema.String,
   tagIds: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  completionToken: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
   repeat: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ rule: Schema.String }))
   ),

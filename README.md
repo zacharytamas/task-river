@@ -12,7 +12,13 @@ Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit ho
 
 The page keeps the previous plan visible while checking for changes. If a refresh fails, the error appears alongside the plan. When session storage is available, the tab saves the last successful agenda, including task and event names. On reload it can show a copy up to a day old while it requests the latest plan.
 
-Tap the circle on a task row to mark that occurrence done in OmniFocus. Anyone who can reach this server can complete tasks, so keep access private. Complete repeats in OmniFocus. The scheduling snapshot includes inherited dates, which can match a later occurrence. Task River checks an ordinary task by ID before writing. Swiss rejects the write if the task starts repeating in the meantime. If a write is unconfirmed, check OmniFocus before trying again.
+Tap the circle on a task row to mark it done in OmniFocus. Anyone who can reach this server can complete tasks, so keep access private.
+
+One-tap completion for repeating tasks and steps in repeating routines requires a Swiss build that provides `completionToken` in `omnifocus_schedule_snapshot` and the `omnifocus_complete_scheduled_task` command. Refresh the agenda after updating Swiss and restarting Executor. Task River keeps the token on the server. Unrelated agenda refreshes leave the button valid while the task and token stay the same.
+
+Swiss compares the action and its ancestors with the saved state immediately before completion. Changes on another device must reach this Mac before Swiss can detect them. Identical restored states can look the same. If a task changes or a response is lost, Task River requests a fresh plan and never retries the write automatically. Check OmniFocus before repeating an unconfirmed action.
+
+An external-link icon opens the current task in OmniFocus when the plan lacks usable evidence, including an active block whose token changed. Check the occurrence before completing it there. Older Swiss versions support the original ID check for ordinary tasks and cannot check repeating ancestors.
 
 After confirmation, the page releases the block and hides the old pressure assessment while the server refreshes in the background. A failed refresh retries only the read. The server allows 30 seconds for each refresh or completion request.
 

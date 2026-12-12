@@ -1,7 +1,7 @@
 import { Effect, Layer, Option, Schema } from 'effect'
 
 import { ActionId } from '#domain/task.ts'
-import type { Action, TaskOccurrence } from '#domain/task.ts'
+import type { Action, Proof, TaskOccurrence } from '#domain/task.ts'
 import { Executor, executorReadMessage } from '#services/executor.ts'
 import { Snapshot } from '#services/swiss.ts'
 import type { Action as SwissTask } from '#services/swiss.ts'
@@ -103,15 +103,31 @@ const eveningIds = Effect.fnUntraced(function* eveningIds({
   return result
 })
 
+const proofFor = (task: SwissTask, legacy: boolean): Proof | undefined => {
+  // An explicit null also covers children of a repeating project that cannot be verified.
+  if (task.completionToken !== undefined) {
+    return task.completionToken === null
+      ? undefined
+      : { occurrence: null, evidence: task.completionToken, conditional: true }
+  }
+  if (legacy && !task.repeat) {
+    return { occurrence: null, evidence: 'check-nonrepeat' }
+  }
+  return undefined
+}
+
 const normalize = Effect.fnUntraced(function* normalize(
   read: typeof Read.Type
 ) {
   const { tasks } = read.snapshot
+  // A missing token in a newer snapshot must never enable an older write.
+  const legacy = tasks.every((t) => t.completionToken === undefined)
   return yield* snapshot({
     actions: tasks.map((task) => {
       const {
         availability: _availability,
         repeat: _repeat,
+        completionToken: _token,
         tagIds: _tags,
         ...action
       } = task
@@ -119,9 +135,10 @@ const normalize = Effect.fnUntraced(function* normalize(
     }),
     evening: yield* eveningIds(read),
     proofs: new Map(
-      tasks
-        .filter((t) => t.repeat === null || t.repeat === undefined)
-        .map((t) => [t.id, { occurrence: null, evidence: 'check-nonrepeat' }])
+      tasks.flatMap((task) => {
+        const proof = proofFor(task, legacy)
+        return proof ? [[task.id, proof] as const] : []
+      })
     ),
   })
 })
@@ -136,8 +153,24 @@ const CurrentTask = Schema.Struct({
 const complete = Effect.fn('OmniFocus.complete')(function* complete({
   id,
   title,
+  proof,
 }: TaskOccurrence) {
   const executor = yield* Executor
+  if (proof?.conditional) {
+    const address = 'tools.swiss.org.swiss.omnifocus_complete_scheduled_task'
+    const input = { id, completionToken: proof.evidence }
+    const receipt = yield* executor.run(
+      `return unpack(await ${address}(${JSON.stringify(input)}))`,
+      Schema.Struct({
+        id: Schema.Literal(id),
+        outcome: Schema.Literals(['completed', 'changed']),
+      })
+    )
+    if (receipt.outcome === 'changed') {
+      return yield* new UnverifiedOccurrence()
+    }
+    return
+  }
   const task = yield* executor.run(
     `const found = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks(${JSON.stringify({ text: title })}))
 return found.tasks.find(t => t.id === ${JSON.stringify(id)}) ?? null`,
@@ -159,6 +192,9 @@ return found.tasks.find(t => t.id === ${JSON.stringify(id)}) ?? null`,
     })
   )
 })
+
+const canComplete = (task: TaskOccurrence) =>
+  task.proof?.conditional === true || task.proof?.evidence === 'check-nonrepeat'
 
 export const omniFocus = (
   executor: Layer.Layer<Executor, unknown>,
@@ -184,8 +220,15 @@ export const omniFocus = (
     reader: Layer.succeed(TaskSource)(source),
     server: paired({
       source,
+      external: (target) =>
+        canComplete(target)
+          ? undefined
+          : {
+              label: source.label,
+              href: `omnifocus:///task/${encodeURIComponent(target.id)}`,
+            },
       complete: (target) => {
-        if (target.proof?.evidence !== 'check-nonrepeat') {
+        if (!canComplete(target)) {
           return Effect.fail(new UnverifiedOccurrence())
         }
         return complete(target).pipe(

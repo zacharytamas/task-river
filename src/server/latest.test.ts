@@ -7,7 +7,7 @@ import type { Agenda } from '#agenda.ts'
 import { id, MONDAY_8AM } from '#domain/fixtures.ts'
 import { FRESH_MILLIS, makeLatest, RefreshFailed } from '#server/latest.ts'
 import type { PlanStore } from '#services/plan-store.ts'
-import { CompletionUnconfirmed } from '#services/tasks.ts'
+import { CompletionUnconfirmed, UnverifiedOccurrence } from '#services/tasks.ts'
 import type { TaskCompletion } from '#services/tasks.ts'
 
 const agendaAt = (now: DateTime.Utc, headline: string): Agenda => ({
@@ -254,6 +254,93 @@ describe('completing a planned action', () => {
     blocks: [block],
   }
 
+  const guardedPlan = (evidence: string) => ({
+    ...saved,
+    blocks: [
+      {
+        ...block,
+        proof: { conditional: true as const, occurrence: null, evidence },
+      },
+    ],
+  })
+
+  it('accepts a tap through unrelated refreshes, then retires it after completion even for identical evidence', async () => {
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.void
+    )
+    const result = await run(
+      Effect.gen(function* tap() {
+        const same = guardedPlan('private')
+        const { get, complete } = yield* makeLatest(
+          () => Effect.succeed({ ...same, headline: 'changed' }),
+          storeWith(same),
+          write
+        )
+        const first = yield* get
+        const revision = first.agenda.blocks[0]?.completionRevision
+        if (!revision) {
+          return yield* Effect.die('Missing row revision')
+        }
+        yield* later(FRESH_MILLIS + 1)
+        yield* get
+        yield* later(0)
+        const second = yield* get
+        const request = { id: block.id, revision }
+        yield* complete(request)
+        yield* later(0)
+        const third = yield* get
+        return {
+          first,
+          second,
+          third,
+          replay: yield* Effect.flip(complete(request)),
+        }
+      })
+    )
+    expect(result.first.revision).not.toBe(result.second.revision)
+    expect(result.second.agenda.blocks[0]?.completionRevision).toBe(
+      result.first.agenda.blocks[0]?.completionRevision
+    )
+    expect(result.third.agenda.blocks[0]?.completionRevision).not.toBe(
+      result.first.agenda.blocks[0]?.completionRevision
+    )
+    expect(result.replay._tag).toBe('StaleTask')
+    expect(write).toHaveBeenCalledOnce()
+  })
+
+  it.each([new UnverifiedOccurrence(), new CompletionUnconfirmed({})])(
+    'reconciles %s with a fresh read and never forwards the old button to a successor',
+    async (problem) => {
+      const write = vi.fn<TaskCompletion['Service']['complete']>(() =>
+        Effect.fail(problem)
+      )
+      const refresh = vi.fn<() => Effect.Effect<Agenda>>(() =>
+        Effect.succeed(guardedPlan('successor'))
+      )
+      const outcome = await run(
+        Effect.gen(function* reconcile() {
+          const { get, complete } = yield* makeLatest(
+            refresh,
+            storeWith(guardedPlan('initial')),
+            write
+          )
+          const revision = (yield* get).agenda.blocks[0]?.completionRevision
+          if (!revision) {
+            return yield* Effect.die('Missing row revision')
+          }
+          const request = { id: block.id, revision }
+          const failure = yield* Effect.flip(complete(request))
+          yield* later(0)
+          return { failure, replay: yield* Effect.flip(complete(request)) }
+        })
+      )
+      expect(outcome.failure).toBe(problem)
+      expect(outcome.replay._tag).toBe('StaleTask')
+      expect(write).toHaveBeenCalledOnce()
+      expect(refresh).toHaveBeenCalledOnce()
+    }
+  )
+
   it('rejects replay after a same-ID rollover at the same instant', async () => {
     const write = vi.fn<TaskCompletion['Service']['complete']>(
       () => Effect.void
@@ -484,7 +571,7 @@ describe('completing a planned action', () => {
     const result = await run(
       Effect.gen(function* uncertain() {
         const { complete, get } = yield* makeLatest(
-          () => Effect.die('unexpected refresh'),
+          () => Effect.succeed(saved),
           storeWith(saved),
           write
         )
@@ -503,7 +590,7 @@ describe('completing a planned action', () => {
     const result = await run(
       Effect.gen(function* failedWrite() {
         const { get, complete } = yield* makeLatest(
-          () => Effect.die('unexpected refresh'),
+          () => Effect.succeed(saved),
           storeWith(saved),
           () =>
             Effect.fail(new CompletionUnconfirmed({ cause: 'lost response' }))
