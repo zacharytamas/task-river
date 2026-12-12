@@ -29,7 +29,7 @@ Each plan is saved to `state/plan`, which Git ignores and which holds your task 
 - Blocks avoid timed events on every calendar. All-day events never block time.
 - A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.
 - Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first.
-- Blocks for today and tomorrow are kept from one plan to the next. The rest of the next seven days is planned fresh each time.
+- The planner keeps future bookings for today and tomorrow when they still fit and meet deadlines. If a deadline is impossible to meet, it moves flexible bookings aside for the earliest legal finish. It plans the remaining five days fresh each time.
 
 The signal is SLIPPING when the plan misses an upcoming deadline. It is TIGHT when a window with work in it has under 30 usable minutes left, when a task finds no opening, or when giving unestimated tasks ten minutes would miss a deadline or push scheduled work to another day. Otherwise it is ROOM. Work already past due is listed apart and does not change the signal.
 
