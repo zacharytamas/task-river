@@ -7,10 +7,23 @@ import { FetchHttpClient } from 'effect/http'
 export class ExecutorError extends Schema.TaggedError<ExecutorError>()(
   'ExecutorError',
   {
-    message: Schema.String,
+    // Only these messages reach the agenda. Upstream details belong in cause.
+    message: Schema.Literals([
+      'Set EXECUTOR_TOKEN through your local secret provider',
+      'EXECUTOR_URL must be a loopback address',
+      'Executor offers no execute tool',
+      'Executor call failed',
+      'Executor did not complete the script',
+      'Unexpected Executor result',
+    ]),
     cause: Schema.optional(Schema.Defect()),
   }
 ) {}
+
+export const executorReadMessage = (cause: unknown) =>
+  cause instanceof ExecutorError
+    ? cause.message
+    : 'Could not connect to Executor. Check that it is running and verify EXECUTOR_URL.'
 
 /** Executor's `execute` tool reports how the script ended next to its return value. */
 const Execution = Schema.Struct({
@@ -46,9 +59,10 @@ const mcp = Layer.unwrap(
       Config.withDefault('http://127.0.0.1:4789/mcp')
     )
     // The bearer token may only go to this machine.
-    if (!LOOPBACK.has(new URL(url).hostname)) {
+    const endpoint = URL.parse(url)
+    if (!endpoint || !LOOPBACK.has(endpoint.hostname)) {
       return yield* new ExecutorError({
-        message: `EXECUTOR_URL must be a loopback address, not ${url}`,
+        message: 'EXECUTOR_URL must be a loopback address',
       })
     }
     return McpClient.layerHttp({
@@ -105,14 +119,15 @@ export class Executor extends Context.Service<
           )
         if (execution.status !== 'completed') {
           return yield* new ExecutorError({
-            message: `Executor script ended as ${execution.status}`,
+            message: 'Executor did not complete the script',
+            cause: execution.status,
           })
         }
         return yield* Schema.decodeUnknownEffect(schema)(execution.result).pipe(
           Effect.mapError(
             (cause) =>
               new ExecutorError({
-                message: `Unexpected Executor result: ${cause.message}`,
+                message: 'Unexpected Executor result',
                 cause,
               })
           )

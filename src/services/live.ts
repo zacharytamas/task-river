@@ -1,7 +1,7 @@
 import { Effect, Layer } from 'effect'
 
 import { Calendar, CalendarError } from '#services/calendar.ts'
-import { Executor } from '#services/executor.ts'
+import { Executor, executorReadMessage } from '#services/executor.ts'
 import { omniFocus } from '#services/omnifocus.ts'
 
 const tasks = omniFocus(
@@ -12,8 +12,12 @@ const calendar = Layer.succeed(Calendar)({
   read: (range) =>
     Calendar.use((client) => client.read(range)).pipe(
       Effect.provide(Calendar.layer.pipe(Layer.provide(Executor.layer))),
-      Effect.mapError(
-        () => new CalendarError({ message: 'Could not read Fastmail events.' })
+      Effect.mapError((cause) =>
+        cause instanceof CalendarError
+          ? cause
+          : new CalendarError({
+              message: `Could not read Fastmail events. ${executorReadMessage(cause)}`,
+            })
       )
     ),
 })

@@ -2,7 +2,7 @@ import { Effect, Layer, Option, Schema } from 'effect'
 
 import { ActionId } from '#domain/task.ts'
 import type { Action, TaskOccurrence } from '#domain/task.ts'
-import { Executor } from '#services/executor.ts'
+import { Executor, executorReadMessage } from '#services/executor.ts'
 import { Snapshot } from '#services/swiss.ts'
 import type { Action as SwissTask } from '#services/swiss.ts'
 import {
@@ -117,7 +117,7 @@ export const omniFocus = (
       Effect.mapError(
         (cause) =>
           new TaskReadError({
-            message: 'Could not read OmniFocus tasks.',
+            message: `Could not read OmniFocus tasks. ${executorReadMessage(cause)}`,
             cause,
           })
       ),

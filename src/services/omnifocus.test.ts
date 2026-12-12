@@ -1,7 +1,8 @@
-import { DateTime, Effect } from 'effect'
+import { DateTime, Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { id, MONDAY_8AM } from '#domain/fixtures.ts'
+import { Executor } from '#services/executor.ts'
 import { fakeExecutor, scriptedExecutor } from '#services/fixtures.ts'
 import { omniFocus } from '#services/omnifocus.ts'
 import { TaskSource, TaskCompletion } from '#services/tasks.ts'
@@ -29,6 +30,34 @@ const readWith = (result: unknown) =>
   }).pipe(Effect.provide(omniFocus(fakeExecutor(result)).reader))
 
 describe('OmniFocus', () => {
+  it('reports an Executor outage without exposing transport details', async () => {
+    const cause = new Error('private connection details')
+    const error = await Effect.runPromise(
+      TaskSource.use((source) => source.read).pipe(
+        Effect.provide(
+          omniFocus(Layer.effect(Executor, Effect.fail(cause))).reader
+        ),
+        Effect.flip
+      )
+    )
+    expect(error.message).toContain('Could not connect to Executor')
+    expect(error.message).not.toContain('private')
+    expect(error.cause).toBe(cause)
+  })
+
+  it('keeps malformed task data out of the public error message', async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(
+        readWith({
+          snapshot: { tasks: [{ ...task('a'), kind: 'private' }] },
+          evening: { tasks: [], omitted: 0 },
+        })
+      )
+    )
+    expect(error.message).toContain('Unexpected Executor result')
+    expect(error.message).not.toContain('private')
+  })
+
   it('keeps only evening matches in the remaining backlog', async () => {
     const backlog = await Effect.runPromise(
       readWith({
