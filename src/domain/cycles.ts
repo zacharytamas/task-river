@@ -2,7 +2,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { Graph, Option } from 'effect'
 
-import type { Action, ActionId } from '#domain/omnifocus.ts'
+import type { Action, ActionId } from '#domain/task.ts'
 
 /** Only members of a cycle, excluding actions that merely depend on one. */
 export const cycleIds = (actions: readonly Action[]) => {

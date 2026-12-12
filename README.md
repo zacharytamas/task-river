@@ -12,11 +12,17 @@ Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit ho
 
 The page keeps the previous plan visible while checking for changes. If a refresh fails, the error appears alongside the plan. When session storage is available, the tab saves the last successful agenda, including task and event names. On reload it can show a copy up to a day old while it requests the latest plan.
 
-Tap the circle on a task row to mark that occurrence done in OmniFocus. Anyone who can reach this server can complete tasks, so keep access private. For repeats, the task’s own defer date must match the occurrence on the plan. If the date is missing or has changed, complete the task in OmniFocus. If a write is unconfirmed, check OmniFocus before trying again.
+Tap the circle on a task row to mark that occurrence done in OmniFocus. Anyone who can reach this server can complete tasks, so keep access private. Complete repeats in OmniFocus. The scheduling snapshot includes inherited dates, which can match a later occurrence. Task River checks an ordinary task by ID before writing. Swiss rejects the write if the task starts repeating in the meantime. If a write is unconfirmed, check OmniFocus before trying again.
 
 After confirmation, the page releases the block and hides the old pressure assessment while the server refreshes in the background. A failed refresh retries only the read. The server allows 30 seconds for each refresh or completion request.
 
-Each plan is saved to `state/plan`, which Git ignores and which holds your task names. The next plan keeps that plan's blocks for today and tomorrow where they are unless a deadline needs them moved. Deleting the file is safe: the next read starts over.
+Task River stores names and completion evidence in a separate `state/plan-v2-*` file for each provider and store. Set `TASK_RIVER_STORE` to a distinct, stable name before switching OmniFocus databases. Use the same name for the CLI and server. Swiss does not report a database ID. The default `local` store can read reservations from the old `state/plan` file. It leaves that file intact for rollback and never trusts it for completion.
+
+The next plan keeps eligible blocks for today and tomorrow. An active block retains its original completion evidence. A provider that can identify a different occurrence releases the old reservation. Restarting the server invalidates old completion buttons until the page refreshes.
+
+## Task providers
+
+Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`. The server pairs that same source with `TaskCompletion`. The in-memory provider in `src/services/memory.ts` runs without Executor. Run `bun run test src/services/providers.test.ts` to exercise both providers with a synthetic calendar.
 
 - `bun run test` runs the Vitest suite.
 - `bun run typecheck` runs strict tsrs over `src/`, including Effect diagnostics.

@@ -1,7 +1,5 @@
 import { DateTime, Option, Schema } from 'effect'
 
-import { ActionId } from '#domain/omnifocus.ts'
-import type { Action } from '#domain/omnifocus.ts'
 import {
   STABILITY_DAYS,
   dayWindow,
@@ -13,6 +11,8 @@ import {
   planningDays,
 } from '#domain/plan.ts'
 import type { PlanInput } from '#domain/plan.ts'
+import { ActionId } from '#domain/task.ts'
+import type { Action } from '#domain/task.ts'
 import { addDays, byStart, LocalDate, localDate } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
 

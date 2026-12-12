@@ -84,7 +84,7 @@ describe(report, () => {
       now: MONDAY_8AM,
       actions: [
         action('Paused', {
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
         }),
         action('Next', { predecessorIds: [id('Paused')] }),
       ],

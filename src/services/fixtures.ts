@@ -11,7 +11,11 @@ export const scriptedExecutor = (reply: (script: string) => unknown) =>
           Schema.decodeUnknownEffect(schema)(reply(script))
         ).pipe(
           Effect.mapError(
-            (cause) => new ExecutorError({ message: cause.message, cause })
+            (cause) =>
+              new ExecutorError({
+                message: 'Unexpected Executor result',
+                cause,
+              })
           )
         ),
     })

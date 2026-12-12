@@ -1,13 +1,13 @@
 import { Effect, Option } from 'effect'
 
 import { agenda } from '#agenda.ts'
-import type { Agenda } from '#agenda.ts'
+import type { SavedPlan } from '#agenda.ts'
 import { readPlan } from '#read-plan.ts'
 import { PlanStore } from '#services/plan-store.ts'
 
 /** Carry forward only the committed blocks, including the occurrence each one belongs to. */
 export const replanFrom = Effect.fn('replanFrom')(function* replanFrom(
-  saved: Option.Option<Agenda>
+  saved: Option.Option<SavedPlan>
 ) {
   const blocks = Option.getOrUndefined(saved)?.blocks ?? []
   const committed = blocks.filter((b) => b.placement !== 'Later')

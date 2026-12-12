@@ -60,7 +60,7 @@ describe('the signal', () => {
       actions: [
         action('held', {
           ...due('2026-12-15T17:00'),
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
         }),
       ],
     })

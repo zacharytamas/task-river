@@ -12,12 +12,16 @@ import {
   Semaphore,
 } from 'effect'
 
-import type { Agenda, CompleteTaskRequest, Latest } from '#agenda.ts'
+import type { SavedPlan, CompleteTaskRequest, Latest } from '#agenda.ts'
 import { replanFrom } from '#replan.ts'
-import { ExecutorError } from '#services/executor.ts'
-import { LiveServices } from '#services/live.ts'
-import { OmniFocus } from '#services/omnifocus.ts'
+import { Calendar } from '#services/calendar.ts'
 import { PlanStore } from '#services/plan-store.ts'
+import {
+  cacheKey,
+  TaskSource,
+  TaskCompletion,
+  CompletionUnconfirmed,
+} from '#services/tasks.ts'
 
 /** A plan older than this is refreshed on the next view, and failed reads are retried no sooner. */
 export const FRESH_MILLIS = 30_000
@@ -30,19 +34,28 @@ export class RefreshFailed extends Schema.TaggedError<RefreshFailed>()(
 
 export class StaleTask extends Data.TaggedError('StaleTask') {}
 
-const issue = (agenda: Agenda) => ({ agenda, revision: crypto.randomUUID() })
+const issue = (agenda: SavedPlan) => ({ agenda, revision: crypto.randomUUID() })
+
+const publicPlan = ({ agenda, revision }: ReturnType<typeof issue>) => ({
+  revision,
+  agenda: {
+    ...agenda,
+    blocks: agenda.blocks.map(({ proof: _proof, ...block }) => block),
+  },
+})
 
 /**
  * Serves the newest plan at once and refreshes an old one in the background.
- * Only the very first read, with nothing saved, waits for OmniFocus.
+ * Only the very first read, with nothing saved, waits for upstream services.
  */
 export const makeLatest = Effect.fnUntraced(function* makeLatest(
   refresh: (
-    saved: Option.Option<Agenda>
-  ) => Effect.Effect<Agenda, RefreshFailed>,
+    saved: Option.Option<SavedPlan>
+  ) => Effect.Effect<SavedPlan, RefreshFailed>,
   store: PlanStore['Service'],
-  write: OmniFocus['Service']['complete']
+  write: TaskCompletion['Service']['complete']
 ) {
+  const scope = cacheKey(store.scope)
   const cache = yield* Ref.make((yield* store.load).pipe(Option.map(issue)))
   const failure = yield* Ref.make<{
     error: RefreshFailed
@@ -67,7 +80,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     yield* Ref.set(failure, { error: cause, retryAt: now + FRESH_MILLIS })
   })
 
-  const read = (saved: Option.Option<Agenda>) =>
+  const read = (saved: Option.Option<SavedPlan>) =>
     refresh(saved).pipe(
       Effect.timeoutOrElse({
         duration: REQUEST_TIMEOUT,
@@ -119,7 +132,12 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   const get: Effect.Effect<Latest, RefreshFailed> = Effect.gen(function* get() {
     const current = yield* Ref.get(cache)
     if (Option.isNone(current)) {
-      return { ...(yield* first), refreshing: false, problem: null }
+      return {
+        scope,
+        ...publicPlan(yield* first),
+        refreshing: false,
+        problem: null,
+      }
     }
     const now = yield* Clock.currentTimeMillis
     const old =
@@ -133,7 +151,8 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
       })
     }
     return {
-      ...current.value,
+      scope,
+      ...publicPlan(current.value),
       refreshing: Option.isSome(yield* FiberHandle.get(background)),
       problem: failed?.error.message ?? null,
     }
@@ -150,10 +169,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
       yield* write(block).pipe(
         Effect.timeoutOrElse({
           duration: REQUEST_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new ExecutorError({ message: 'OmniFocus completion timed out' })
-            ),
+          orElse: () => Effect.fail(new CompletionUnconfirmed({})),
         })
       )
       yield* publish({
@@ -177,30 +193,31 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   return { get, complete }
 })
 
-// Build live services per operation so missing configuration fails the request only.
-const refreshAgenda = (saved: Option.Option<Agenda>) =>
-  replanFrom(saved).pipe(
-    Effect.map(({ view }) => view),
-    Effect.provide(LiveServices),
-    Effect.mapError(({ message }) => new RefreshFailed({ message }))
-  )
-
-const completeTask: OmniFocus['Service']['complete'] = (block) =>
-  OmniFocus.use((omni) => omni.complete(block)).pipe(
-    Effect.provide(LiveServices),
-    Effect.mapError((cause) =>
-      cause._tag === 'UnverifiedOccurrence'
-        ? cause
-        : new ExecutorError({ message: 'OmniFocus completion failed', cause })
-    )
-  )
-
 export class LatestAgenda extends Context.Service<
   LatestAgenda,
   Effect.Success<ReturnType<typeof makeLatest>>
 >()('task-river/LatestAgenda') {
   static readonly layer = Layer.effect(
     LatestAgenda,
-    PlanStore.use((store) => makeLatest(refreshAgenda, store, completeTask))
+    Effect.gen(function* latest() {
+      const source = yield* TaskSource
+      const writer = yield* TaskCompletion
+      const calendar = yield* Calendar
+      const store = yield* PlanStore
+      if (writer.source !== source || store.scope !== source.scope) {
+        return yield* new RefreshFailed({ message: 'Task provider mismatch.' })
+      }
+      return yield* makeLatest(
+        (saved) =>
+          replanFrom(saved).pipe(
+            Effect.provideService(TaskSource, source),
+            Effect.provideService(Calendar, calendar),
+            Effect.map(({ view }) => view),
+            Effect.mapError(({ message }) => new RefreshFailed({ message }))
+          ),
+        store,
+        writer.complete
+      )
+    })
   )
 }

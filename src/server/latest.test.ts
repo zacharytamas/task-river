@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Agenda } from '#agenda.ts'
 import { id, MONDAY_8AM } from '#domain/fixtures.ts'
 import { FRESH_MILLIS, makeLatest, RefreshFailed } from '#server/latest.ts'
-import { ExecutorError } from '#services/executor.ts'
-import type { OmniFocus } from '#services/omnifocus.ts'
 import type { PlanStore } from '#services/plan-store.ts'
+import { CompletionUnconfirmed } from '#services/tasks.ts'
+import type { TaskCompletion } from '#services/tasks.ts'
 
 const agendaAt = (now: DateTime.Utc, headline: string): Agenda => ({
   now,
@@ -46,6 +46,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
 const later = (millis: number) => TestClock.adjust(millis)
 
 const storeWith = (agenda?: Agenda) => ({
+  scope: 'test',
   load: Effect.succeed(Option.fromNullishOr(agenda)),
   save: vi.fn<PlanStore['Service']['save']>(() => Effect.void),
 })
@@ -88,6 +89,7 @@ describe('the latest plan', () => {
     expect(result.latest).toStrictEqual({
       agenda: agendaAt(MONDAY_8AM, 'saved'),
       revision: expect.any(String),
+      scope: expect.any(String),
       refreshing: false,
       problem: null,
     })
@@ -151,6 +153,7 @@ describe('the latest plan', () => {
     expect(result.soon).toStrictEqual({
       agenda: agendaAt(MONDAY_8AM, 'saved'),
       revision: expect.any(String),
+      scope: expect.any(String),
       refreshing: false,
       problem: 'Executor is down',
     })
@@ -190,6 +193,7 @@ describe('the latest plan', () => {
       Effect.gen(function* slowSave() {
         const gate = yield* Deferred.make<undefined>()
         const store = {
+          scope: 'test',
           load: Effect.succeedSome(agendaAt(MONDAY_8AM, 'saved')),
           save: () => Deferred.await(gate),
         }
@@ -251,7 +255,9 @@ describe('completing a planned action', () => {
   }
 
   it('rejects replay after a same-ID rollover at the same instant', async () => {
-    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.void
+    )
     const next = { ...saved, headline: 'next occurrence' }
     const result = await run(
       Effect.gen(function* replay() {
@@ -276,7 +282,9 @@ describe('completing a planned action', () => {
   })
 
   it('serializes duplicate clicks and refreshes even a fresh plan', async () => {
-    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.void
+    )
     const store = storeWith(saved)
     const next = { ...agendaAt(block.end, 'next occurrence'), blocks: [block] }
     const result = await run(
@@ -309,7 +317,9 @@ describe('completing a planned action', () => {
   })
 
   it('keeps the completion when the subsequent read fails and retries only the read', async () => {
-    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.void
+    )
     const result = await run(
       Effect.gen(function* failedRead() {
         const fake = yield* fakeRead
@@ -347,6 +357,7 @@ describe('completing a planned action', () => {
           headline: 'Call the bank will be late.',
         })
         const store = {
+          scope: 'test',
           load: Effect.asSome(Ref.get(disk)),
           save: (plan: Agenda) => Ref.set(disk, plan),
         }
@@ -419,7 +430,9 @@ describe('completing a planned action', () => {
   })
 
   it('lets another task finish during a stalled read and discards the superseded read', async () => {
-    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.void
+    )
     const other = { ...block, id: id('other') }
     const store = storeWith({ ...saved, blocks: [block, other] })
     const result = await run(
@@ -465,7 +478,9 @@ describe('completing a planned action', () => {
   })
 
   it('times out an uncertain completion without retrying or removing the block', async () => {
-    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.never)
+    const write = vi.fn<TaskCompletion['Service']['complete']>(
+      () => Effect.never
+    )
     const result = await run(
       Effect.gen(function* uncertain() {
         const { complete, get } = yield* makeLatest(
@@ -480,7 +495,7 @@ describe('completing a planned action', () => {
       })
     )
     expect(write).toHaveBeenCalledOnce()
-    expect(result.error._tag).toBe('ExecutorError')
+    expect(result.error._tag).toBe('CompletionUnconfirmed')
     expect(result.latest.agenda.blocks).toStrictEqual([block])
   })
 
@@ -490,14 +505,15 @@ describe('completing a planned action', () => {
         const { get, complete } = yield* makeLatest(
           () => Effect.die('unexpected refresh'),
           storeWith(saved),
-          () => Effect.fail(new ExecutorError({ message: 'lost response' }))
+          () =>
+            Effect.fail(new CompletionUnconfirmed({ cause: 'lost response' }))
         )
         const input = { id: block.id, revision: (yield* get).revision }
         const error = yield* Effect.flip(complete(input))
         return { error, latest: yield* get }
       })
     )
-    expect(result.error._tag).toBe('ExecutorError')
+    expect(result.error._tag).toBe('CompletionUnconfirmed')
     expect(result.latest.agenda.blocks).toStrictEqual([block])
   })
 })

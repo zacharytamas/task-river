@@ -13,8 +13,9 @@ import { replan, replanFrom } from '#replan.ts'
 import { makeLatest } from '#server/latest.ts'
 import { Calendar } from '#services/calendar.ts'
 import { fakeExecutor } from '#services/fixtures.ts'
-import { OmniFocus } from '#services/omnifocus.ts'
+import { omniFocus } from '#services/omnifocus.ts'
 import { PlanStore } from '#services/plan-store.ts'
+import type { TaskSource } from '#services/tasks.ts'
 
 const task = (id: string, name: string, estimatedMinutes: number | null) => ({
   id,
@@ -66,13 +67,12 @@ const calendar = {
 }
 
 const services = Layer.mergeAll(
-  OmniFocus.layer.pipe(Layer.provide(fakeExecutor(omnifocus))),
   Calendar.layer.pipe(Layer.provide(fakeExecutor(calendar))),
   PlanStore.layer.pipe(Layer.provide(KeyValueStore.layerMemory))
-)
+).pipe(Layer.provideMerge(omniFocus(fakeExecutor(omnifocus)).reader))
 
 const atMonday8am = <A, E>(
-  effect: Effect.Effect<A, E, OmniFocus | Calendar | PlanStore>
+  effect: Effect.Effect<A, E, TaskSource | Calendar | PlanStore>
 ) =>
   Effect.runPromise(
     Effect.gen(function* withFixedClock() {
@@ -170,7 +170,6 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
     end: at('2026-12-14T08:15'),
     placement: 'Active',
     estimated: true,
-    effectiveDeferDate: MONDAY_8AM,
   }
   const saved: Agenda = {
     now: MONDAY_8AM,
@@ -193,7 +192,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
       Effect.provide(
         Layer.fresh(
           Layer.merge(
-            OmniFocus.layer.pipe(Layer.provide(fakeExecutor(next))),
+            omniFocus(fakeExecutor(next)).reader,
             Calendar.layer.pipe(Layer.provide(fakeExecutor({ items: [] })))
           )
         )
@@ -210,6 +209,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
     const latest = await atMonday8am(
       Effect.gen(function* releaseBlock() {
         const store = {
+          scope: 'test',
           load: Effect.succeedSome(saved),
           save: () => Effect.void,
         }
@@ -223,6 +223,5 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
       }).pipe(Effect.scoped)
     )
     expect(latest.agenda.blocks[0]?.start).toStrictEqual(tomorrow)
-    expect(latest.agenda.blocks[0]?.effectiveDeferDate).toStrictEqual(tomorrow)
   })
 })
