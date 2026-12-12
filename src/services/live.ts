@@ -1,11 +1,21 @@
-import { Layer } from 'effect'
+import { Effect, Layer } from 'effect'
 
-import { Calendar } from '#services/calendar.ts'
+import { Calendar, CalendarError } from '#services/calendar.ts'
 import { Executor } from '#services/executor.ts'
-import { OmniFocus } from '#services/omnifocus.ts'
+import { omniFocus } from '#services/omnifocus.ts'
 
-/** OmniFocus and Fastmail, read through the local Executor. */
-export const LiveServices = Layer.mergeAll(
-  OmniFocus.layer,
-  Calendar.layer
-).pipe(Layer.provide(Executor.layer))
+const tasks = omniFocus(
+  Executor.layer,
+  process.env['TASK_RIVER_STORE']?.trim() || 'local'
+)
+const calendar = Layer.succeed(Calendar)({
+  read: (range) =>
+    Calendar.use((client) => client.read(range)).pipe(
+      Effect.provide(Calendar.layer.pipe(Layer.provide(Executor.layer))),
+      Effect.mapError(
+        () => new CalendarError({ message: 'Could not read Fastmail events.' })
+      )
+    ),
+})
+export const PreviewServices = Layer.merge(tasks.reader, calendar)
+export const ServerServices = Layer.merge(tasks.server, calendar)

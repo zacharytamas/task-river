@@ -12,7 +12,7 @@ export class AgendaUnavailable extends Schema.TaggedError<AgendaUnavailable>()(
 
 const unavailable = (message: string) => new AgendaUnavailable({ message })
 
-/** The newest plan the server has, from OmniFocus and Fastmail. */
+/** The newest plan the server has, for this source. */
 export class GetAgenda extends Query.Service<GetAgenda>()(
   'task-river/GetAgenda',
   {
@@ -25,32 +25,39 @@ export class GetAgenda extends Query.Service<GetAgenda>()(
       result._tag === 'Success' && result.value.refreshing
         ? '2 seconds'
         : '1 minute',
-    // Only the browser asks, so a server render never waits on OmniFocus.
+    // Only the browser asks, so a server render never waits on task reads.
     server: false,
   }
 ) {
-  static readonly persistence = QueryPersistence.layerKvs({
-    prefix: 'task-river-v2',
-    maxAge: '1 day',
-  })
-
-  static readonly layer = this.toLayer(
-    Effect.gen(function* getAgenda() {
-      const client = yield* HttpClient.HttpClient
-      return () =>
-        client.get('/api/agenda').pipe(
-          Effect.mapError((e) => unavailable(e.message)),
-          Effect.flatMap((response) =>
-            response.status === 200
-              ? HttpClientResponse.schemaBodyJson(Latest)(response).pipe(
-                  Effect.mapError((e) => unavailable(e.message))
-                )
-              : response.text.pipe(
-                  Effect.mapError((e) => unavailable(e.message)),
-                  Effect.flatMap((text) => Effect.fail(unavailable(text)))
-                )
-          )
-        )
+  static readonly persistence = (scope: string) =>
+    QueryPersistence.layerKvs({
+      prefix: `task-river-v3-${scope}`,
+      maxAge: '1 day',
     })
-  )
+
+  static readonly layer = (scope: string) =>
+    this.toLayer(
+      Effect.gen(function* getAgenda() {
+        const client = yield* HttpClient.HttpClient
+        return () =>
+          client.get('/api/agenda').pipe(
+            Effect.mapError((e) => unavailable(e.message)),
+            Effect.flatMap((response) =>
+              response.status === 200
+                ? HttpClientResponse.schemaBodyJson(Latest)(response).pipe(
+                    Effect.mapError((e) => unavailable(e.message)),
+                    Effect.filterOrFail(
+                      (value) => value.scope === scope,
+                      () =>
+                        unavailable('Task source changed. Reload this page.')
+                    )
+                  )
+                : response.text.pipe(
+                    Effect.mapError((e) => unavailable(e.message)),
+                    Effect.flatMap((text) => Effect.fail(unavailable(text)))
+                  )
+            )
+          )
+      })
+    )
 }

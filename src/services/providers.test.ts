@@ -1,0 +1,382 @@
+// @effect-diagnostics unstableApiUsage:off
+import { DateTime, Effect, Layer, Option, Schema } from 'effect'
+import { HttpRouter } from 'effect/http'
+import { KeyValueStore } from 'effect/persistence'
+import { TestClock } from 'effect/testing'
+import { describe, expect, it, vi } from 'vitest'
+
+import { Latest } from '#agenda.ts'
+import { action, id, MONDAY_8AM, at } from '#domain/fixtures.ts'
+import { replanFrom } from '#replan.ts'
+import { Api } from '#server/api.ts'
+import { LatestAgenda } from '#server/latest.ts'
+import { Calendar } from '#services/calendar.ts'
+import { scriptedExecutor } from '#services/fixtures.ts'
+import { memoryTasks } from '#services/memory.ts'
+import { omniFocus } from '#services/omnifocus.ts'
+import { PlanStore } from '#services/plan-store.ts'
+import { TaskSource, TaskCompletion } from '#services/tasks.ts'
+
+const calendar = Layer.succeed(Calendar)({ read: () => Effect.succeed([]) })
+const monday = TestClock.setTime(DateTime.toEpochMillis(MONDAY_8AM))
+const server = LatestAgenda.layer.pipe(
+  Layer.provide(PlanStore.layer),
+  Layer.provide(calendar)
+)
+const memory = (scope: string) =>
+  memoryTasks(scope, [
+    { action: action('a'), occurrence: 'first' },
+    { action: action('b'), occurrence: 'second', evening: true },
+  ])
+const evening = 'fgwMbsDcY56'
+const row = (name: string) => ({
+  id: name,
+  name,
+  kind: 'action',
+  estimatedMinutes: null,
+  effectiveDeferDate: null,
+  effectiveDueDate: null,
+  predecessorIds: [],
+  availability: { blocked: false, reasons: [] },
+})
+const swiss = (enriched: boolean) => {
+  let open = true
+  return omniFocus(
+    scriptedExecutor((script) => {
+      if (script.includes('schedule_snapshot')) {
+        const tasks = open ? [row('a'), row('b')] : [row('b')]
+        if (!enriched) {
+          return {
+            snapshot: { tasks },
+            evening: { tasks: [{ id: 'b' }], omitted: 0 },
+          }
+        }
+        return {
+          evening: { tasks: [{ id: 'b' }], omitted: 0 },
+          snapshot: {
+            tracked: [],
+            tags: [
+              { id: evening, parentId: null },
+              { id: 'child', parentId: evening },
+            ],
+            tasks: tasks.map((t) => ({
+              ...t,
+              repeat: null,
+              tagIds: t.id === 'b' ? ['child'] : [],
+              projectId: null,
+              flagged: false,
+              effectiveFlagged: false,
+              plannedDate: null,
+            })),
+          },
+        }
+      }
+      if (script.includes('find_tasks')) {
+        return { id: 'a', repeat: null, deferDate: null }
+      }
+      if (!open || !script.includes('complete_tasks({"tasks":[{"id":"a"}]})')) {
+        throw new Error('Unexpected write')
+      }
+      open = false
+      return {
+        results: [{ id: 'a', completed: { id: 'copy', status: 'Completed' } }],
+      }
+    })
+  ).server
+}
+const environments = [
+  ['memory', () => memory('test')],
+  ['Swiss with snapshot repeat metadata', () => swiss(true)],
+  ['Swiss without snapshot repeat metadata', () => swiss(false)],
+] as const
+describe.each(environments)('%s', (_, provider) => {
+  it('plans in order, completes once and refreshes against the same source', async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* exercise() {
+        yield* monday
+        const latest = yield* LatestAgenda
+        const first = yield* latest.get
+        const request = { id: id('a'), revision: first.revision }
+        yield* latest.complete(request)
+        yield* TestClock.adjust(0)
+        return {
+          first,
+          next: yield* latest.get,
+          replay: yield* Effect.flip(latest.complete(request)),
+        }
+      }).pipe(
+        Effect.provide(server),
+        Effect.provide([
+          provider(),
+          KeyValueStore.layerMemory,
+          TestClock.layer(),
+        ])
+      )
+    )
+    expect(result.first.agenda.signal).toBe('ROOM')
+    expect(
+      result.first.agenda.blocks.map((b) => [b.id, b.start])
+    ).toStrictEqual([
+      ['a', MONDAY_8AM],
+      ['b', at('2026-12-14T17:00')],
+    ])
+    expect(result.next.agenda.blocks.map((b) => b.id)).toStrictEqual(['b'])
+    expect(result.next.revision).not.toBe(result.first.revision)
+    expect(result.replay._tag).toBe('StaleTask')
+  })
+})
+
+describe('provider identity', () => {
+  it('returns 409 for a replay after rollover without exposing evidence or completing twice', async () => {
+    const provider = memoryTasks('http', [
+      {
+        action: action('a'),
+        occurrence: 'private-first',
+        next: { action: action('a'), occurrence: 'private-second' },
+      },
+    ])
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      Api.pipe(
+        Layer.provide(server),
+        Layer.provide([provider, KeyValueStore.layerMemory])
+      ),
+      { disableLogger: true }
+    )
+    const get = async () => {
+      const response = await handler(new Request('http://localhost/api/agenda'))
+      return await response.text()
+    }
+    const decode = Schema.decodeSync(
+      Schema.fromJsonString(Schema.toCodecJson(Latest))
+    )
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(DateTime.toEpochMillis(MONDAY_8AM))
+    try {
+      const body = await get()
+      expect(body).not.toMatch(/private-first|proof/u)
+      const first = decode(body)
+      const post = (revision: string) =>
+        handler(
+          new Request('http://localhost/api/tasks/complete', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ revision, id: 'a' }),
+          })
+        )
+      const confirmed = await post(first.revision)
+      const second = await vi.waitUntil(async () => {
+        const current = decode(await get())
+        return current.revision === first.revision ? undefined : current
+      })
+      expect(second.agenda.now).toStrictEqual(first.agenda.now)
+      expect(second.agenda.blocks.map((b) => b.id)).toStrictEqual(['a'])
+      const replay = await post(first.revision)
+      const next = await post(second.revision)
+      expect([confirmed.status, replay.status, next.status]).toStrictEqual([
+        204, 409, 204,
+      ])
+    } finally {
+      clock.mockRestore()
+      await dispose()
+    }
+  })
+
+  it('isolates disk plans across stores, rejects old tabs and rotates revisions on restart', async () => {
+    const get = LatestAgenda.use((s) => s.get).pipe(Effect.provide(server))
+    const result = await Effect.runPromise(
+      Effect.gen(function* switching() {
+        yield* monday
+        const first = yield* get.pipe(Effect.provide(memory('one')))
+        const second = yield* LatestAgenda.use((s) =>
+          Effect.gen(function* other() {
+            const current = yield* s.get
+            const stale = yield* Effect.flip(
+              s.complete({ id: id('a'), revision: first.revision })
+            )
+            return { current, stale }
+          })
+        ).pipe(
+          Effect.provide(
+            server.pipe(
+              Layer.provide(
+                memoryTasks('two', [
+                  {
+                    action: { ...action('a'), name: 'other' },
+                    occurrence: 'first',
+                  },
+                ])
+              )
+            )
+          )
+        )
+        const restarted = yield* get.pipe(
+          Effect.provide(memoryTasks('one', []))
+        )
+        return { first, second, restarted }
+      }).pipe(Effect.provide([TestClock.layer(), KeyValueStore.layerMemory]))
+    )
+    expect(
+      result.second.current.agenda.blocks.map((b) => b.title)
+    ).toStrictEqual(['other'])
+    expect(result.second.stale._tag).toBe('StaleTask')
+    expect(result.restarted.agenda).toStrictEqual(result.first.agenda)
+    expect(result.restarted.revision).not.toBe(result.first.revision)
+  })
+
+  it.each(['Booked', 'Scheduled'])(
+    'keeps legacy %s reservations without granting write access',
+    async (placement) => {
+      const provider = swiss(true)
+      const result = await Effect.runPromise(
+        Effect.gen(function* legacy() {
+          yield* monday
+          const kv = yield* KeyValueStore.KeyValueStore
+          const raw = {
+            now: DateTime.formatIso(MONDAY_8AM),
+            signal: 'ROOM',
+            headline: 'old',
+            events: [],
+            blocks: [
+              {
+                id: 'a',
+                title: 'a',
+                placement,
+                estimated: false,
+                start: '2026-12-14T15:00:00.000Z',
+                end: '2026-12-14T15:05:00.000Z',
+                proof: { occurrence: null, evidence: 'check-nonrepeat' },
+              },
+            ],
+          }
+          yield* kv.set('plan', JSON.stringify(raw))
+          const other = yield* PlanStore.use((s) => s.load).pipe(
+            Effect.provide(PlanStore.layer.pipe(Layer.provide(memory('other'))))
+          )
+          return yield* LatestAgenda.use((latest) =>
+            Effect.gen(function* verify() {
+              const current = yield* latest.get
+              const rejected = yield* Effect.flip(
+                latest.complete({ id: id('a'), revision: current.revision })
+              )
+              const fresh = yield* replanFrom(Option.some(current.agenda))
+              return { other, rejected, fresh }
+            })
+          ).pipe(Effect.provide(server))
+        }).pipe(
+          Effect.provide([
+            provider,
+            calendar,
+            TestClock.layer(),
+            KeyValueStore.layerMemory,
+          ])
+        )
+      )
+      expect(result.other._tag).toBe('None')
+      expect(result.rejected._tag).toBe('UnverifiedOccurrence')
+      expect(result.fresh.view.blocks[0]?.start).toStrictEqual(
+        at('2026-12-14T10:00')
+      )
+    }
+  )
+
+  it('keeps the active proof on an edit even when the provider issues new evidence', async () => {
+    const provider = memoryTasks('edit', [
+      {
+        action: action('a', {
+          effectiveDeferDate: Option.some(at('2026-12-15T08:00')),
+        }),
+        occurrence: 'same',
+      },
+    ])
+    const proof = { occurrence: 'same', evidence: 'old' }
+    const saved = {
+      now: MONDAY_8AM,
+      signal: 'ROOM',
+      headline: 'saved',
+      events: [],
+      blocks: [
+        {
+          id: id('a'),
+          title: 'a',
+          start: MONDAY_8AM,
+          end: at('2026-12-14T08:05'),
+          estimated: false,
+          placement: 'Scheduled',
+          proof,
+        },
+      ],
+    } as const
+    const result = await Effect.runPromise(
+      Effect.gen(function* edit() {
+        yield* monday
+        const { view } = yield* replanFrom(Option.some(saved))
+        const [block] = view.blocks
+        if (!block) {
+          return yield* Effect.die('Missing active block')
+        }
+        const error = yield* Effect.flip(
+          TaskCompletion.use((writer) => writer.complete(block))
+        )
+        return { block, error }
+      }).pipe(Effect.provide([provider, calendar, TestClock.layer()]))
+    )
+    expect(result.block).toMatchObject({
+      placement: 'Active',
+      proof,
+      start: MONDAY_8AM,
+    })
+    expect(result.error._tag).toBe('UnverifiedOccurrence')
+  })
+
+  it('rejects a writer from a different instance even with the same scope', async () => {
+    const writer = TaskCompletion.use((w) => Effect.succeed(w)).pipe(
+      Effect.provide(memory('one'))
+    )
+    const failure = await Effect.runPromise(
+      Effect.gen(function* mismatch() {
+        const other = yield* writer
+        return yield* LatestAgenda.use((s) => s.get).pipe(
+          Effect.provide(server),
+          Effect.provideService(TaskCompletion, other),
+          Effect.flip
+        )
+      }).pipe(Effect.provide([memory('one'), KeyValueStore.layerMemory]))
+    )
+    expect(failure._tag).toBe('RefreshFailed')
+  })
+
+  it('releases an active block only for a proven rollover and refuses the old evidence', async () => {
+    const provider = memoryTasks('repeat', [
+      {
+        action: action('a'),
+        occurrence: 'first',
+        next: {
+          action: action('a', {
+            effectiveDeferDate: Option.some(at('2026-12-15T08:00')),
+          }),
+          occurrence: 'second',
+        },
+      },
+    ])
+    const result = await Effect.runPromise(
+      Effect.gen(function* rollover() {
+        yield* monday
+        const writer = yield* TaskCompletion
+        const first = (yield* replanFrom(Option.none())).view
+        const [target] = first.blocks
+        if (!target) {
+          return yield* Effect.die('Missing block')
+        }
+        yield* writer.complete(target)
+        const second = (yield* replanFrom(Option.some(first))).view
+        const replay = yield* Effect.flip(writer.complete(target))
+        const remaining = yield* TaskSource.use((s) => s.read)
+        return { second, replay, remaining }
+      }).pipe(Effect.provide([calendar, provider, TestClock.layer()]))
+    )
+    expect(result.second.blocks[0]?.start).toStrictEqual(at('2026-12-15T08:00'))
+    expect(result.replay._tag).toBe('UnverifiedOccurrence')
+    expect(result.remaining.proofs.get(id('a'))?.occurrence).toBe('second')
+  })
+})

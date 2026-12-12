@@ -51,7 +51,7 @@ const agenda: Agenda = {
 
 const page = HtmlScene.make(AppNoDeps, { route: AppRoute.Week() })
 const completeBank = HtmlLocator.role('button', {
-  name: 'Complete Call the bank in OmniFocus',
+  name: 'Complete Call the bank',
 })
 const tab = (name: AgendaTab) => HtmlLocator.role('tab', { name })
 const selected = (value: AgendaTab) =>
@@ -66,6 +66,7 @@ describe('the week page', () => {
       scene((s) => {
         s.loaded('agenda', {
           agenda,
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -121,6 +122,7 @@ describe('the week page', () => {
               tuesdayEvent('Pickup', '13:05', '13:15'),
             ],
           },
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -159,6 +161,7 @@ describe('the week page', () => {
               tuesdayEvent('Late call', '23:30', '23:45'),
             ],
           },
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -210,6 +213,7 @@ describe('the week page', () => {
               },
             ],
           },
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -248,12 +252,13 @@ describe('the week page', () => {
       ],
     }
     const other = HtmlLocator.role('button', {
-      name: 'Complete Send notes in OmniFocus',
+      name: 'Complete Send notes',
     })
     await expect(
       scene((s) => {
         s.loaded('agenda', {
           agenda: withTwoTasks,
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -308,6 +313,7 @@ describe('the week page', () => {
       scene((s) => {
         s.loaded('agenda', {
           agenda,
+          scope: 'test',
           revision: 'one',
           refreshing: false,
           problem: null,
@@ -332,6 +338,7 @@ describe('the week page', () => {
       scene((s) => {
         s.loaded('agenda', {
           agenda,
+          scope: 'test',
           revision: 'one',
           refreshing: true,
           problem: 'Executor is not running',
@@ -347,18 +354,31 @@ describe('the week page', () => {
   })
 
   it('restores a recent plan before the next read and ignores expired copies', async () => {
-    const latest = { agenda, revision: 'one', refreshing: false, problem: null }
-    const cache = Query.layer().pipe(Layer.provide(GetAgenda.persistence))
+    const latest = {
+      agenda,
+      scope: 'test',
+      revision: 'one',
+      refreshing: false,
+      problem: null,
+    }
+    const cache = Query.layer().pipe(
+      Layer.provide(GetAgenda.persistence('test'))
+    )
     const source = GetAgenda.toLayer(() => Effect.succeed(latest))
     const restore = GetAgenda.peek({}).pipe(Effect.provide(cache))
-    const { recent, expired } = await Effect.runPromise(
+    const { recent, expired, other } = await Effect.runPromise(
       Effect.gen(function* reload() {
         yield* GetAgenda.get({}).pipe(
           Effect.provide(Layer.merge(source, cache))
         )
         const restored = yield* restore
+        const different = yield* GetAgenda.peek({}).pipe(
+          Effect.provide(
+            Query.layer().pipe(Layer.provide(GetAgenda.persistence('other')))
+          )
+        )
         yield* TestClock.adjust('25 hours')
-        return { recent: restored, expired: yield* restore }
+        return { other: different, recent: restored, expired: yield* restore }
       }).pipe(
         Effect.provide(
           Layer.merge(KeyValueStore.layerMemory, TestClock.layer())
@@ -366,6 +386,7 @@ describe('the week page', () => {
       )
     )
     expect(recent).toMatchObject({ _tag: 'Success', value: latest })
+    expect(other._tag).toBe('Initial')
     expect(expired._tag).toBe('Initial')
   })
 
@@ -385,6 +406,7 @@ describe('the week page', () => {
     }
     const cached = {
       agenda: later,
+      scope: 'test',
       revision: 'one',
       refreshing: false,
       problem: null,
@@ -415,6 +437,7 @@ describe('the week page', () => {
           .toExist()
           .loaded('agenda', {
             agenda,
+            scope: 'test',
             revision: 'one',
             refreshing: false,
             problem: null,
@@ -440,6 +463,7 @@ describe('the week page', () => {
           Effect.succeed(() =>
             Effect.succeed({
               agenda,
+              scope: 'test',
               revision: 'one',
               refreshing: false,
               problem: null,
@@ -531,6 +555,7 @@ describe('the week page', () => {
                   headline: 'Plan refreshed',
                 }
               : agenda,
+            scope: 'test',
             revision: 'one',
             refreshing: false,
             problem: null,
@@ -539,7 +564,7 @@ describe('the week page', () => {
       )
       const app = AppNoDeps.pipe(
         Component.provide(query),
-        Component.provide(CompleteTask.layer)
+        Component.provide(CompleteTask.layer('OmniFocus'))
       )
       await Effect.runPromise(
         Effect.gen(function* click() {

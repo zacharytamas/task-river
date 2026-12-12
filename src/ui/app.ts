@@ -4,7 +4,7 @@ import { AsyncResult } from 'effect/reactivity'
 import { Component, Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 
-import { ActionId } from '#domain/omnifocus.ts'
+import { ActionId } from '#domain/task.ts'
 import { AppRoute } from '#routes.ts'
 import { AgendaTab, AppMessage } from '#ui/app-message.ts'
 import { CompleteTask } from '#ui/complete-task.ts'
@@ -49,7 +49,7 @@ export const AppNoDeps = Html.component({
         h.div(
           problem === null ? null : h.p.attr('role', 'alert').children(problem),
           AsyncResult.match(h.queries.agenda, {
-            onInitial: () => h.p('Reading OmniFocus and Fastmail…'),
+            onInitial: () => h.p('Reading tasks and events…'),
             onFailure: (failure) => {
               const message = Option.match(AsyncResult.error(failure), {
                 onNone: () => 'The plan could not be read.',
@@ -83,6 +83,9 @@ export const AppNoDeps = Html.component({
     }),
 })
 
-export const App = AppNoDeps.pipe(
-  Component.provide(Layer.merge(GetAgenda.layer, CompleteTask.layer))
-)
+export const appFor = (scope: string, label: string) =>
+  AppNoDeps.pipe(
+    Component.provide(
+      Layer.merge(GetAgenda.layer(scope), CompleteTask.layer(label))
+    )
+  )

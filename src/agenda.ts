@@ -1,8 +1,8 @@
-import { Option, Schema } from 'effect'
+import { Schema } from 'effect'
 
 import { EventId } from '#domain/calendar.ts'
-import { ActionId, TaskOccurrence } from '#domain/omnifocus.ts'
 import { Signal } from '#domain/pressure.ts'
+import { ActionId, Selection, Proof } from '#domain/task.ts'
 import { byStart } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
@@ -18,7 +18,7 @@ export type AgendaEvent = typeof AgendaEvent.Type
 
 /** Time the plan holds for an action. */
 export const AgendaBlock = Schema.Struct({
-  ...TaskOccurrence.fields,
+  ...Selection.fields,
   start: Schema.DateTimeUtc,
   end: Schema.DateTimeUtc,
   placement: Schema.Union([
@@ -40,16 +40,29 @@ export const Agenda = Schema.Struct({
 })
 export type Agenda = typeof Agenda.Type
 
+const SavedBlock = Schema.Struct({
+  ...AgendaBlock.fields,
+  proof: Schema.optionalKey(Proof),
+})
+export const SavedPlan = Schema.Struct({
+  ...Agenda.fields,
+  blocks: Schema.Array(SavedBlock),
+})
+export type SavedPlan = typeof SavedPlan.Type
+
 export const agenda = ({
+  proofs,
   input,
   events,
   placements,
   pressure,
-}: ReadPlan): Agenda => {
+}: ReadPlan): SavedPlan => {
   const byId = new Map(input.actions.map((a) => [a.id, a]))
   const title = (id: ActionId) => byId.get(id)?.name ?? id
   const blocks = [...placements].flatMap(([id, p]) => {
     const action = byId.get(id)
+    const proof =
+      p._tag === 'Active' ? input.savedBlocks.get(id)?.proof : proofs.get(id)
     return action && 'block' in p
       ? [
           {
@@ -59,11 +72,7 @@ export const agenda = ({
             end: p.block.end,
             placement: p._tag,
             estimated: action.estimatedMinutes._tag === 'Explicit',
-            // An active block belongs to its original occurrence even if the ID now names the next one.
-            effectiveDeferDate:
-              p._tag === 'Active'
-                ? (input.savedBlocks.get(id)?.effectiveDeferDate ?? null)
-                : Option.getOrNull(action.effectiveDeferDate),
+            ...(proof ? { proof } : {}),
           },
         ]
       : []
@@ -95,6 +104,7 @@ export const agenda = ({
 /** What the page gets: the newest plan, and whether a newer one is coming. */
 export const Latest = Schema.Struct({
   agenda: Agenda,
+  scope: Schema.NonEmptyString,
   revision: Schema.NonEmptyString,
   /** A newer plan is being read; ask again shortly. */
   refreshing: Schema.Boolean,

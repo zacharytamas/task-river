@@ -5,17 +5,19 @@ import { Console, Effect, Layer } from 'effect'
 import { Command } from 'effect/cli'
 
 import { previewReport } from '#preview-report.ts'
-import { LiveServices } from '#services/live.ts'
+import { PreviewServices } from '#services/live.ts'
 import { PlanStore } from '#services/plan-store.ts'
 
 const preview = Command.make('preview', {}, () =>
   previewReport.pipe(
     Effect.flatMap(Console.log),
-    Effect.provide(Layer.merge(LiveServices, PlanStore.layerFile))
+    Effect.provide(
+      PlanStore.layerFile.pipe(Layer.provideMerge(PreviewServices))
+    )
   )
 ).pipe(
   Command.withDescription(
-    'Show how remaining OmniFocus work fits the calendar and save the plan locally'
+    'Show how remaining work fits the calendar and save the plan locally'
   )
 )
 

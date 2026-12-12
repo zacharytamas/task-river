@@ -1,9 +1,18 @@
-import { Context, Data, DateTime, Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 
-import { ActionId, Snapshot } from '#domain/omnifocus.ts'
-import type { Action, TaskOccurrence } from '#domain/omnifocus.ts'
-import type { ExecutorError } from '#services/executor.ts'
+import { ActionId } from '#domain/task.ts'
+import type { Action, TaskOccurrence } from '#domain/task.ts'
 import { Executor } from '#services/executor.ts'
+import { Snapshot } from '#services/swiss.ts'
+import type { Action as SwissTask } from '#services/swiss.ts'
+import {
+  TaskSource,
+  TaskReadError,
+  CompletionUnconfirmed,
+  UnverifiedOccurrence,
+  paired,
+  snapshot,
+} from '#services/tasks.ts'
 
 /** The OmniFocus tag `Slot/Evening`. */
 const EVENING_TAG = 'fgwMbsDcY56'
@@ -23,84 +32,112 @@ const SCRIPT = `const [snapshot, evening] = await Promise.all([
 ])
 return { snapshot: unpack(snapshot), evening: unpack(evening) }`
 
-export class UnverifiedOccurrence extends Data.TaggedError(
-  'UnverifiedOccurrence'
-) {}
-
-const CurrentTask = Schema.Struct({
-  deferDate: Schema.NullOr(Schema.String),
-  repeat: Schema.NullOr(Schema.Struct({ rule: Schema.String })),
-})
-
-// Swiss reports a task's own dates in local minutes on the Executor Mac.
-const localMinute = (date: DateTime.Utc | undefined | null) =>
-  date &&
-  DateTime.formatIsoZoned(DateTime.setZone(date, DateTime.zoneMakeLocal()))
-    .slice(0, 16)
-    .replace('T', ' ')
-
-// Swiss checks only the task's own defer date at the moment of completion.
-const sameOccurrence = (task: typeof CurrentTask.Type, block: TaskOccurrence) =>
-  task.repeat === null ||
-  (task.deferDate !== null &&
-    task.deferDate === localMinute(block.effectiveDeferDate))
-
-export interface Backlog {
-  /** Every remaining action and action group. */
-  readonly actions: readonly Action[]
-  /** Actions tagged to fit only in the evening. */
-  readonly evening: ReadonlySet<ActionId>
+const holdFor = (task: SwissTask): Action['hold'] => {
+  const { blocked, reasons } = task.availability
+  if (!blocked) {
+    return null
+  }
+  if (reasons.includes('onHold')) {
+    return 'OnHold'
+  }
+  const explained =
+    reasons.length > 0 &&
+    reasons.every((reason) => {
+      if (reason === 'deferred') {
+        return Option.isSome(task.effectiveDeferDate)
+      }
+      return reason === 'predecessor' && task.predecessorIds.length > 0
+    })
+  return explained ? null : 'BlockedUnexplained'
 }
 
-export class OmniFocus extends Context.Service<
-  OmniFocus,
-  {
-    readonly read: Effect.Effect<Backlog, ExecutorError>
-    readonly complete: (
-      block: TaskOccurrence
-    ) => Effect.Effect<void, ExecutorError | UnverifiedOccurrence>
-  }
->()('task-river/services/OmniFocus') {
-  static readonly layer = Layer.effect(
-    OmniFocus,
-    Effect.gen(function* layer() {
-      const executor = yield* Executor
-      const read = executor.run(SCRIPT, Read).pipe(
-        Effect.map(({ snapshot, evening }) => ({
-          actions: snapshot.tasks,
-          evening: new Set(evening.tasks.map((t) => t.id)),
-        })),
-        Effect.withSpan('OmniFocus.read')
-      )
-      const complete = Effect.fn('OmniFocus.complete')(function* complete(
-        block: TaskOccurrence
-      ) {
-        const { id, title } = block
-        // The schedule has inherited dates. Completion needs the task's own defer date.
-        const task = yield* executor.run(
-          `const found = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks(${JSON.stringify({ text: title })}))
+const normalize = (read: typeof Read.Type) => {
+  const { tasks } = read.snapshot
+  return snapshot({
+    actions: tasks.map((task) => {
+      const { availability: _availability, repeat: _repeat, ...action } = task
+      return { ...action, hold: holdFor(task) }
+    }),
+    evening: new Set(read.evening.tasks.map((t) => t.id)),
+    proofs: new Map(
+      tasks
+        .filter((t) => t.repeat === null || t.repeat === undefined)
+        .map((t) => [t.id, { occurrence: null, evidence: 'check-nonrepeat' }])
+    ),
+  })
+}
+
+const CurrentTask = Schema.Struct({
+  id: ActionId,
+  repeat: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ rule: Schema.String }))
+  ),
+})
+
+const complete = Effect.fn('OmniFocus.complete')(function* complete({
+  id,
+  title,
+}: TaskOccurrence) {
+  const executor = yield* Executor
+  const task = yield* executor.run(
+    `const found = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks(${JSON.stringify({ text: title })}))
 return found.tasks.find(t => t.id === ${JSON.stringify(id)}) ?? null`,
-          Schema.NullOr(CurrentTask)
-        )
-        if (task === null || !sameOccurrence(task, block)) {
-          return yield* new UnverifiedOccurrence()
-        }
-        const input = { tasks: [{ id, deferDate: task.deferDate }] }
-        yield* executor.run(
-          `return unpack(await tools.swiss.org.swiss.omnifocus_complete_tasks(${JSON.stringify(input)}))`,
-          Schema.Struct({
-            results: Schema.Tuple([
-              Schema.Struct({
-                id: Schema.Literal(id),
-                completed: Schema.Struct({
-                  status: Schema.Literal('Completed'),
-                }),
-              }),
-            ]),
-          })
-        )
-      })
-      return OmniFocus.of({ read, complete })
+    Schema.NullOr(CurrentTask)
+  )
+  if (task?.id !== id || task.repeat !== null) {
+    return yield* new UnverifiedOccurrence()
+  }
+  // Swiss rejects a repeating task atomically when deferDate is omitted.
+  yield* executor.run(
+    `return unpack(await tools.swiss.org.swiss.omnifocus_complete_tasks(${JSON.stringify({ tasks: [{ id }] })}))`,
+    Schema.Struct({
+      results: Schema.Tuple([
+        Schema.Struct({
+          id: Schema.Literal(id),
+          completed: Schema.Struct({ status: Schema.Literal('Completed') }),
+        }),
+      ]),
     })
   )
+})
+
+export const omniFocus = (
+  executor: Layer.Layer<Executor, unknown>,
+  store = 'local'
+) => {
+  const source = TaskSource.of({
+    scope: `omnifocus/${store}`,
+    label: 'OmniFocus',
+    ...(store === 'local' ? { legacyPlanKey: 'plan' } : {}),
+    read: Executor.use((client) => client.run(SCRIPT, Read)).pipe(
+      Effect.provide(executor),
+      Effect.mapError(
+        (cause) =>
+          new TaskReadError({
+            message: 'Could not read OmniFocus tasks.',
+            cause,
+          })
+      ),
+      Effect.flatMap(normalize)
+    ),
+  })
+  return {
+    reader: Layer.succeed(TaskSource)(source),
+    server: paired({
+      source,
+      complete: (target) => {
+        if (target.proof?.evidence !== 'check-nonrepeat') {
+          return Effect.fail(new UnverifiedOccurrence())
+        }
+        return complete(target).pipe(
+          Effect.provide(executor),
+          Effect.mapError((cause) =>
+            cause instanceof UnverifiedOccurrence
+              ? cause
+              : new CompletionUnconfirmed({ cause })
+          )
+        )
+      },
+    }),
+  }
 }
