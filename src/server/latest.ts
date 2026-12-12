@@ -42,42 +42,72 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   write: OmniFocus['Service']['complete']
 ) {
   const cache = yield* Ref.make(yield* store.load)
-  const problem = yield* Ref.make<string | null>(null)
-  const attemptedAt = yield* Ref.make(Number.NEGATIVE_INFINITY)
+  const failure = yield* Ref.make<{
+    error: RefreshFailed
+    retryAt: number
+  } | null>(null)
   const background = yield* FiberHandle.make()
   // Serialize completions and publishing a new plan, leaving slow reads outside the lock.
   const lock = yield* Semaphore.make(1)
 
   const publish = Effect.fnUntraced(function* publish(agenda: Agenda) {
     yield* Ref.set(cache, Option.some(agenda))
-    yield* Ref.set(problem, null)
+    yield* Ref.set(failure, null)
     yield* store.save(agenda)
   })
 
-  const read = Ref.get(cache).pipe(
-    Effect.flatMap(refresh),
-    Effect.timeoutOrElse({
-      duration: REQUEST_TIMEOUT,
-      orElse: () =>
-        Effect.fail(new RefreshFailed({ message: 'Agenda refresh timed out' })),
-    }),
-    Effect.tapError(({ message }) => Ref.set(problem, message))
-  )
+  const recordFailure = Effect.fnUntraced(function* recordFailure(
+    cause: RefreshFailed
+  ) {
+    const now = yield* Clock.currentTimeMillis
+    yield* Ref.set(failure, { error: cause, retryAt: now + FRESH_MILLIS })
+  })
 
-  const first = lock.withPermit(
-    Effect.flatMap(
-      Ref.get(cache),
-      Option.match({
-        onSome: Effect.succeed,
-        onNone: () => read.pipe(Effect.tap(publish)),
+  const read = (saved: Option.Option<Agenda>) =>
+    refresh(saved).pipe(
+      Effect.timeoutOrElse({
+        duration: REQUEST_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new RefreshFailed({ message: 'Agenda refresh timed out' })
+          ),
       })
     )
+
+  const first = lock.withPermit(
+    Effect.gen(function* first() {
+      const current = yield* Ref.get(cache)
+      if (Option.isSome(current)) {
+        return current.value
+      }
+      const failed = yield* Ref.get(failure)
+      if (failed && (yield* Clock.currentTimeMillis) < failed.retryAt) {
+        return yield* failed.error
+      }
+      return yield* read(current).pipe(
+        Effect.tapError(recordFailure),
+        Effect.tap(publish)
+      )
+    })
   )
 
-  const refreshInBackground = read.pipe(
-    Effect.flatMap((agenda) => lock.withPermit(publish(agenda))),
-    Effect.ignore
-  )
+  const refreshInBackground = Effect.gen(function* refreshInBackground() {
+    const saved = yield* Ref.get(cache)
+    const result = yield* Effect.result(read(saved))
+    yield* lock.withPermit(
+      Effect.gen(function* commitRefresh() {
+        // A completion can replace the snapshot while the read waits for this lock.
+        if ((yield* Ref.get(cache)) !== saved) {
+          return
+        }
+        if (result._tag === 'Failure') {
+          yield* recordFailure(result.failure)
+          return
+        }
+        yield* publish(result.success)
+      })
+    )
+  })
 
   const get: Effect.Effect<Latest, RefreshFailed> = Effect.gen(function* get() {
     const current = yield* Ref.get(cache)
@@ -88,13 +118,8 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     const old =
       current.value.signal === 'PENDING' ||
       now - DateTime.toEpochMillis(current.value.now) > FRESH_MILLIS
-    // Claimed before forking, so views arriving together start one read.
-    const claimed =
-      old &&
-      (yield* Ref.modify(attemptedAt, (last) =>
-        now - last > FRESH_MILLIS ? [true, now] : [false, last]
-      ))
-    if (claimed) {
+    const failed = yield* Ref.get(failure)
+    if (old && (!failed || now >= failed.retryAt)) {
       yield* FiberHandle.run(background, refreshInBackground, {
         onlyIfMissing: true,
         startImmediately: false,
@@ -103,7 +128,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     return {
       agenda: current.value,
       refreshing: Option.isSome(yield* FiberHandle.get(background)),
-      problem: yield* Ref.get(problem),
+      problem: failed?.error.message ?? null,
     }
   })
   const complete = Effect.fn('LatestAgenda.complete')(
@@ -133,7 +158,6 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
         signal: 'PENDING',
         headline: 'Waiting for an updated plan.',
       })
-      yield* Ref.set(attemptedAt, yield* Clock.currentTimeMillis)
       // Replace any read begun before completion so it cannot restore the released block.
       yield* FiberHandle.run(background, refreshInBackground, {
         startImmediately: false,
