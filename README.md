@@ -1,6 +1,6 @@
 # Task River
 
-Task River shows how your remaining OmniFocus work fits around Fastmail events. It reads both through Executor on this Mac and saves the plan locally. It never edits tasks or calendar events. You can view the plan on the web or in the terminal.
+Task River shows how your remaining OmniFocus work fits around Fastmail events. It reads both through Executor on this Mac and saves the plan locally. The web page lets you complete a task in OmniFocus. The terminal preview and all Fastmail access are read-only.
 
 ## Run
 
@@ -9,6 +9,10 @@ Use Bun 1.4.5 or later and run `bun install`. It points Git at the pre-commit ho
 `bun run preview` prints the plan for today and tomorrow and its signal: ROOM, TIGHT, or SLIPPING. It needs `EXECUTOR_TOKEN` from your local secret provider and Executor listening on `127.0.0.1:4789`. Set `EXECUTOR_URL` to use another loopback address. The output names your tasks; do not commit it.
 
 `bun run dev` serves the week page at `http://127.0.0.1:5173` with Vite. `bun run build` then `bun run start` serves the built page at `http://127.0.0.1:4790` (set `PORT` to change it). Both listen only on this Mac; reach them from a phone with `tailscale serve`. The server needs the same `EXECUTOR_TOKEN`. It answers with the last saved plan at once; when that plan is more than 30 seconds old it reads OmniFocus and Fastmail again in the background, and the page picks up the new plan a few seconds later. Only the first read, with nothing saved, waits.
+
+Choose **Complete** on a task row to mark that occurrence done in OmniFocus. Anyone who can reach this server can complete tasks, so keep access private. For repeats, the task’s own defer date must match the occurrence on the plan. If the date is missing or has changed, complete the task in OmniFocus. If a write is unconfirmed, check OmniFocus before trying again.
+
+After confirmation, the page releases the block and hides the old pressure assessment while the server refreshes in the background. A failed refresh retries only the read. The server allows 30 seconds for each refresh or completion request.
 
 Each plan is saved to `state/plan`, which Git ignores and which holds your task names. The next plan keeps that plan's blocks for today and tomorrow where they are unless a deadline needs them moved. Deleting the file is safe: the next read starts over.
 

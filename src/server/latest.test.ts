@@ -1,11 +1,14 @@
-import { DateTime, Deferred, Effect, Option, Ref } from 'effect'
+import { DateTime, Deferred, Effect, Fiber, Option, Ref } from 'effect'
 import type { Scope } from 'effect'
 import { TestClock } from 'effect/testing'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { Agenda } from '#agenda.ts'
-import { MONDAY_8AM } from '#domain/fixtures.ts'
+import { id, MONDAY_8AM } from '#domain/fixtures.ts'
 import { FRESH_MILLIS, makeLatest, RefreshFailed } from '#server/latest.ts'
+import { ExecutorError } from '#services/executor.ts'
+import type { OmniFocus } from '#services/omnifocus.ts'
+import type { PlanStore } from '#services/plan-store.ts'
 
 const agendaAt = (now: DateTime.Utc, headline: string): Agenda => ({
   now,
@@ -42,13 +45,28 @@ const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
 
 const later = (millis: number) => TestClock.adjust(millis)
 
+const storeWith = (agenda?: Agenda) => ({
+  load: Effect.succeed(Option.fromNullishOr(agenda)),
+  save: vi.fn<PlanStore['Service']['save']>(() => Effect.void),
+})
+
+const readOnly = (
+  refresh: Effect.Effect<Agenda, RefreshFailed>,
+  saved?: Agenda
+) =>
+  makeLatest(
+    () => refresh,
+    storeWith(saved),
+    () => Effect.die('unexpected completion')
+  )
+
 describe('the latest plan', () => {
   it('waits for the first read when nothing is saved', async () => {
     const result = await run(
       Effect.gen(function* firstRead() {
         const fake = yield* fakeRead
         yield* Deferred.succeed(fake.release, 'ok')
-        const get = yield* makeLatest(fake.read, Option.none())
+        const { get } = yield* readOnly(fake.read)
         return { latest: yield* get, calls: yield* Ref.get(fake.calls) }
       })
     )
@@ -62,7 +80,7 @@ describe('the latest plan', () => {
       Effect.gen(function* recent() {
         const fake = yield* fakeRead
         const saved = agendaAt(MONDAY_8AM, 'saved')
-        const get = yield* makeLatest(fake.read, Option.some(saved))
+        const { get } = yield* readOnly(fake.read, saved)
         yield* later(FRESH_MILLIS)
         return { latest: yield* get, calls: yield* Ref.get(fake.calls) }
       })
@@ -79,9 +97,9 @@ describe('the latest plan', () => {
     const result = await run(
       Effect.gen(function* old() {
         const fake = yield* fakeRead
-        const get = yield* makeLatest(
+        const { get } = yield* readOnly(
           fake.read,
-          Option.some(agendaAt(MONDAY_8AM, 'saved'))
+          agendaAt(MONDAY_8AM, 'saved')
         )
         yield* later(FRESH_MILLIS + 1)
         const during = yield* get
@@ -112,9 +130,9 @@ describe('the latest plan', () => {
     const result = await run(
       Effect.gen(function* failing() {
         const fake = yield* fakeRead
-        const get = yield* makeLatest(
+        const { get } = yield* readOnly(
           fake.read,
-          Option.some(agendaAt(MONDAY_8AM, 'saved'))
+          agendaAt(MONDAY_8AM, 'saved')
         )
         yield* later(FRESH_MILLIS + 1)
         yield* get
@@ -142,10 +160,212 @@ describe('the latest plan', () => {
       Effect.gen(function* firstFails() {
         const fake = yield* fakeRead
         yield* Deferred.succeed(fake.release, 'fail')
-        const get = yield* makeLatest(fake.read, Option.none())
+        const { get } = yield* readOnly(fake.read)
         return yield* Effect.flip(get)
       })
     )
     expect(error.message).toBe('Executor is down')
+  })
+})
+
+describe('completing a planned action', () => {
+  const block = {
+    id: id('bank'),
+    title: 'Call the bank',
+    start: MONDAY_8AM,
+    end: DateTime.add(MONDAY_8AM, { minutes: 5 }),
+    estimated: true,
+    placement: 'Active',
+  } as const
+  const saved = {
+    ...agendaAt(MONDAY_8AM, 'saved'),
+    blocks: [block],
+  }
+  const input = { id: block.id, planTime: DateTime.toEpochMillis(MONDAY_8AM) }
+
+  it('serializes duplicate clicks and refreshes even a fresh plan', async () => {
+    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const store = storeWith(saved)
+    const next = { ...agendaAt(block.end, 'next occurrence'), blocks: [block] }
+    const result = await run(
+      Effect.gen(function* finish() {
+        const { get, complete } = yield* makeLatest(
+          () => Effect.succeed(next),
+          store,
+          write
+        )
+        const unknown = yield* Effect.flip(
+          complete({ ...input, id: id('other') })
+        )
+        const outcomes = yield* Effect.all([complete(input), complete(input)], {
+          concurrency: 'unbounded',
+          mode: 'result',
+        })
+        yield* Effect.yieldNow
+        return { unknown, outcomes, latest: yield* get }
+      })
+    )
+    expect(result.unknown._tag).toBe('StaleTask')
+    expect(result.outcomes.map((r) => r._tag).toSorted()).toStrictEqual([
+      'Failure',
+      'Success',
+    ])
+    expect(write).toHaveBeenCalledExactlyOnceWith(block)
+    expect(store.save).toHaveBeenLastCalledWith(next)
+    expect(result.latest.agenda).toStrictEqual(next)
+  })
+
+  it('keeps the completion when the subsequent read fails and retries only the read', async () => {
+    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const result = await run(
+      Effect.gen(function* failedRead() {
+        const fake = yield* fakeRead
+        yield* Deferred.succeed(fake.release, 'fail')
+        const { get, complete } = yield* makeLatest(
+          () => fake.read,
+          storeWith(saved),
+          write
+        )
+        yield* complete(input)
+        yield* Deferred.await(fake.done)
+        yield* Effect.yieldNow
+        const latest = yield* get
+        const duplicate = yield* Effect.flip(complete(input))
+        yield* later(FRESH_MILLIS + 1)
+        yield* get
+        yield* Effect.yieldNow
+        return { latest, duplicate, reads: yield* Ref.get(fake.calls) }
+      })
+    )
+    expect(result.latest.agenda.blocks).toStrictEqual([])
+    expect(result.latest.problem).toBe('Executor is down')
+    expect(result.duplicate._tag).toBe('StaleTask')
+    expect(result.reads).toBe(2)
+    expect(write).toHaveBeenCalledOnce()
+  })
+
+  it('restarts with no stale deadline claim and immediately retries a failed refresh', async () => {
+    const result = await run(
+      Effect.gen(function* restart() {
+        const disk = yield* Ref.make<Agenda>({
+          ...saved,
+          signal: 'SLIPPING',
+          headline: 'Call the bank will be late.',
+        })
+        const store = {
+          load: Effect.asSome(Ref.get(disk)),
+          save: (plan: Agenda) => Ref.set(disk, plan),
+        }
+        const fake = yield* fakeRead
+        yield* Deferred.succeed(fake.release, 'fail')
+        const first = yield* makeLatest(
+          () => fake.read,
+          store,
+          () => Effect.void
+        )
+        yield* first.complete(input)
+        yield* Deferred.await(fake.done)
+        yield* Effect.yieldNow
+        const failed = yield* first.get
+        const retry = yield* fakeRead
+        const restarted = yield* makeLatest(
+          () => retry.read,
+          store,
+          () => Effect.die('unexpected write')
+        )
+        const during = yield* restarted.get
+        yield* Deferred.succeed(retry.release, 'ok')
+        yield* Deferred.await(retry.done)
+        yield* Effect.yieldNow
+        return { failed, during, after: yield* restarted.get }
+      })
+    )
+    expect(result.failed.problem).toBe('Executor is down')
+    expect(result.during).toMatchObject({
+      refreshing: true,
+      agenda: { signal: 'PENDING', blocks: [] },
+    })
+    expect(result.during.agenda.headline).not.toContain(block.title)
+    expect(result.after.agenda.signal).toBe('ROOM')
+  })
+
+  it('lets another task finish during a stalled read and discards the superseded read', async () => {
+    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const other = { ...block, id: id('other') }
+    const store = storeWith({ ...saved, blocks: [block, other] })
+    const result = await run(
+      Effect.gen(function* stalled() {
+        const started = yield* Deferred.make<true>()
+        const cancelled = yield* Deferred.make<true>()
+        const refresh = (current: Option.Option<Agenda>) => {
+          const remaining = Option.getOrThrow(current)
+          if (remaining.blocks.length === 0) {
+            return Effect.never
+          }
+          return Deferred.succeed(started, true).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(cancelled, true))
+          )
+        }
+        const { complete, get } = yield* makeLatest(refresh, store, write)
+        yield* complete(input)
+        yield* Deferred.await(started)
+        const first = yield* get
+        yield* complete({ ...input, id: other.id })
+        yield* Deferred.await(cancelled)
+        const second = yield* get
+        yield* TestClock.adjust('30 seconds')
+        return { first, second, failed: yield* get }
+      })
+    )
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(result.first).toMatchObject({
+      refreshing: true,
+      agenda: { blocks: [other] },
+    })
+    expect(result.second).toMatchObject({
+      refreshing: true,
+      agenda: { blocks: [] },
+    })
+    expect(result.failed).toMatchObject({
+      refreshing: false,
+      problem: 'Agenda refresh timed out',
+      agenda: { blocks: [] },
+    })
+  })
+
+  it('times out an uncertain completion without retrying or removing the block', async () => {
+    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.never)
+    const result = await run(
+      Effect.gen(function* uncertain() {
+        const { complete, get } = yield* makeLatest(
+          () => Effect.die('unexpected refresh'),
+          storeWith(saved),
+          write
+        )
+        const fiber = yield* Effect.forkChild(Effect.flip(complete(input)))
+        yield* TestClock.adjust('30 seconds')
+        return { error: yield* Fiber.join(fiber), latest: yield* get }
+      })
+    )
+    expect(write).toHaveBeenCalledOnce()
+    expect(result.error._tag).toBe('ExecutorError')
+    expect(result.latest.agenda.blocks).toStrictEqual([block])
+  })
+
+  it('leaves the task visible when completion is unconfirmed', async () => {
+    const result = await run(
+      Effect.gen(function* failedWrite() {
+        const { get, complete } = yield* makeLatest(
+          () => Effect.die('unexpected refresh'),
+          storeWith(saved),
+          () => Effect.fail(new ExecutorError({ message: 'lost response' }))
+        )
+        const error = yield* Effect.flip(complete(input))
+        return { error, latest: yield* get }
+      })
+    )
+    expect(result.error._tag).toBe('ExecutorError')
+    expect(result.latest.agenda.blocks).toStrictEqual([block])
   })
 })

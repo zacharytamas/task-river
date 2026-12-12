@@ -6,10 +6,11 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 import { Agenda, AgendaBlock, agenda } from '#agenda.ts'
-import { at, MONDAY_8AM } from '#domain/fixtures.ts'
+import { at, id as actionId, MONDAY_8AM } from '#domain/fixtures.ts'
 import { previewReport } from '#preview-report.ts'
 import { readPlan } from '#read-plan.ts'
-import { replan } from '#replan.ts'
+import { replan, replanFrom } from '#replan.ts'
+import { makeLatest } from '#server/latest.ts'
 import { Calendar } from '#services/calendar.ts'
 import { fakeExecutor } from '#services/fixtures.ts'
 import { OmniFocus } from '#services/omnifocus.ts'
@@ -157,5 +158,71 @@ describe('reading the plan', () => {
     expect(saved.pipe(Option.map((a) => a.blocks))).toStrictEqual(
       Option.some(blocks)
     )
+  })
+})
+
+describe('when OmniFocus reuses an active task ID for tomorrow', () => {
+  const tomorrow = at('2026-12-15T08:00')
+  const block: AgendaBlock = {
+    id: actionId('a'),
+    title: 'Call the bank',
+    start: MONDAY_8AM,
+    end: at('2026-12-14T08:15'),
+    placement: 'Active',
+    estimated: true,
+    effectiveDeferDate: MONDAY_8AM,
+  }
+  const saved: Agenda = {
+    now: MONDAY_8AM,
+    signal: 'ROOM',
+    headline: 'Saved',
+    events: [],
+    blocks: [block],
+  }
+  const next = {
+    snapshot: {
+      tasks: [
+        { ...task('a', block.title, 15), effectiveDeferDate: time(tomorrow) },
+      ],
+    },
+    evening: { tasks: [], omitted: 0 },
+  }
+  const refresh = (current: Option.Option<Agenda>) =>
+    replanFrom(current).pipe(
+      Effect.map(({ view }) => view),
+      Effect.provide(
+        Layer.fresh(
+          Layer.merge(
+            OmniFocus.layer.pipe(Layer.provide(fakeExecutor(next))),
+            Calendar.layer.pipe(Layer.provide(fakeExecutor({ items: [] })))
+          )
+        )
+      ),
+      Effect.orDie
+    )
+
+  it('keeps the original occurrence on the active row after an external completion', async () => {
+    const view = await atMonday8am(refresh(Option.some(saved)))
+    expect(view.blocks).toStrictEqual([block])
+  })
+
+  it('releases the active row after confirmed completion even if the file stays unchanged', async () => {
+    const latest = await atMonday8am(
+      Effect.gen(function* releaseBlock() {
+        const store = {
+          load: Effect.succeedSome(saved),
+          save: () => Effect.void,
+        }
+        const server = yield* makeLatest(refresh, store, () => Effect.void)
+        yield* server.complete({
+          id: block.id,
+          planTime: DateTime.toEpochMillis(saved.now),
+        })
+        yield* TestClock.adjust(0)
+        return yield* server.get
+      }).pipe(Effect.scoped)
+    )
+    expect(latest.agenda.blocks[0]?.start).toStrictEqual(tomorrow)
+    expect(latest.agenda.blocks[0]?.effectiveDeferDate).toStrictEqual(tomorrow)
   })
 })

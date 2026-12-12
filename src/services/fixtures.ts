@@ -3,14 +3,18 @@ import { Effect, Layer, Schema } from 'effect'
 
 import { Executor, ExecutorError } from '#services/executor.ts'
 
-export const fakeExecutor = (result: unknown) =>
+export const scriptedExecutor = (reply: (script: string) => unknown) =>
   Layer.succeed(Executor)(
     Executor.of({
-      run: (_script, schema) =>
-        Schema.decodeUnknownEffect(schema)(result).pipe(
+      run: (script, schema) =>
+        Effect.suspend(() =>
+          Schema.decodeUnknownEffect(schema)(reply(script))
+        ).pipe(
           Effect.mapError(
             (cause) => new ExecutorError({ message: cause.message, cause })
           )
         ),
     })
   )
+
+export const fakeExecutor = (result: unknown) => scriptedExecutor(() => result)

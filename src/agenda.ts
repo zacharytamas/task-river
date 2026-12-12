@@ -1,7 +1,7 @@
-import { DateTime, Schema } from 'effect'
+import { DateTime, Option, Schema } from 'effect'
 
 import { EventId } from '#domain/calendar.ts'
-import { ActionId } from '#domain/omnifocus.ts'
+import { ActionId, TaskOccurrence } from '#domain/omnifocus.ts'
 import { Signal } from '#domain/pressure.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
@@ -17,8 +17,7 @@ export type AgendaEvent = typeof AgendaEvent.Type
 
 /** Time the plan holds for an action. */
 export const AgendaBlock = Schema.Struct({
-  id: ActionId,
-  title: Schema.String,
+  ...TaskOccurrence.fields,
   start: Schema.DateTimeUtc,
   end: Schema.DateTimeUtc,
   placement: Schema.Union([
@@ -33,7 +32,7 @@ export type AgendaBlock = typeof AgendaBlock.Type
 /** What the UI shows: the signal, the week's commitments, and the planned blocks. */
 export const Agenda = Schema.Struct({
   now: Schema.DateTimeUtc,
-  signal: Signal,
+  signal: Schema.Union([Signal, Schema.Literal('PENDING')]),
   headline: Schema.String,
   events: Schema.Array(AgendaEvent),
   blocks: Schema.Array(AgendaBlock),
@@ -51,19 +50,26 @@ export const agenda = ({
 }: ReadPlan): Agenda => {
   const byId = new Map(input.actions.map((a) => [a.id, a]))
   const title = (id: ActionId) => byId.get(id)?.name ?? id
-  const blocks = [...placements].flatMap(([id, p]) =>
-    'block' in p
+  const blocks = [...placements].flatMap(([id, p]) => {
+    const action = byId.get(id)
+    return action && 'block' in p
       ? [
           {
             id,
-            title: title(id),
-            ...p.block,
+            title: action.name,
+            start: p.block.start,
+            end: p.block.end,
             placement: p._tag,
-            estimated: byId.get(id)?.estimatedMinutes._tag === 'Explicit',
+            estimated: action.estimatedMinutes._tag === 'Explicit',
+            // An active block belongs to its original occurrence even if the ID now names the next one.
+            effectiveDeferDate:
+              p._tag === 'Active'
+                ? (input.savedBlocks.get(id)?.effectiveDeferDate ?? null)
+                : Option.getOrNull(action.effectiveDeferDate),
           },
         ]
       : []
-  )
+  })
   return {
     now: input.now,
     signal: pressure.signal,
@@ -97,3 +103,9 @@ export const Latest = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
 })
 export type Latest = typeof Latest.Type
+
+export const CompleteTaskRequest = Schema.Struct({
+  id: ActionId,
+  planTime: Schema.Int,
+})
+export type CompleteTaskRequest = typeof CompleteTaskRequest.Type

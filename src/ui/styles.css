@@ -83,3 +83,29 @@ time {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+li button {
+  color: var(--block);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+li button:hover:enabled {
+  background: color-mix(in srgb, var(--block) 10%, transparent);
+}
+li button:disabled {
+  color: var(--muted);
+  cursor: wait;
+}
+
+li small {
+  margin-left: 8px;
+}
