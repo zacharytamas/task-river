@@ -1,0 +1,161 @@
+// Effect's KeyValueStore is still marked unstable.
+// @effect-diagnostics unstableApiUsage:off
+import { DateTime, Effect, Layer, Option, Schema } from 'effect'
+import { KeyValueStore } from 'effect/persistence'
+import { TestClock } from 'effect/testing'
+import { describe, expect, it } from 'vitest'
+
+import { Agenda, AgendaBlock, agenda } from './agenda.ts'
+import { at, MONDAY_8AM } from './domain/fixtures.ts'
+import { previewReport } from './preview-report.ts'
+import { readPlan } from './read-plan.ts'
+import { replan } from './replan.ts'
+import { Calendar } from './services/calendar.ts'
+import { fakeExecutor } from './services/fixtures.ts'
+import { OmniFocus } from './services/omnifocus.ts'
+import { PlanStore } from './services/plan-store.ts'
+
+const task = (id: string, name: string, estimatedMinutes: number | null) => ({
+  id,
+  name,
+  kind: 'action',
+  estimatedMinutes,
+  effectiveDeferDate: null,
+  effectiveDueDate: null,
+  predecessorIds: [],
+  availability: { blocked: false, reasons: [] },
+})
+
+const omnifocus = {
+  snapshot: {
+    tasks: [task('a', 'Call the bank', 15), task('b', 'Read chapter', null)],
+  },
+  evening: { tasks: [{ id: 'b' }], omitted: 0 },
+}
+
+const calendar = {
+  items: [
+    {
+      id: 'standup',
+      title: 'Standup',
+      calendarIds: { work: true },
+      isAllDay: false,
+      start: '2026-12-14T08:00:00',
+      duration: 'PT30M',
+      timeZone: 'America/New_York',
+    },
+    {
+      id: 'call',
+      title: 'Team call',
+      calendarIds: { home: true },
+      isAllDay: false,
+      start: '2026-12-14T08:30:00',
+      duration: 'PT15M',
+      timeZone: 'America/New_York',
+    },
+    {
+      id: 'holiday',
+      title: 'Holiday',
+      isAllDay: true,
+      start: '2026-12-14T00:00:00',
+      duration: 'P1D',
+      timeZone: null,
+    },
+  ],
+}
+
+const services = Layer.mergeAll(
+  OmniFocus.layer.pipe(Layer.provide(fakeExecutor(omnifocus))),
+  Calendar.layer.pipe(Layer.provide(fakeExecutor(calendar))),
+  PlanStore.layer.pipe(Layer.provide(KeyValueStore.layerMemory))
+)
+
+const atMonday8am = <A, E>(
+  effect: Effect.Effect<A, E, OmniFocus | Calendar | PlanStore>
+) =>
+  Effect.runPromise(
+    Effect.gen(function* withFixedClock() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(MONDAY_8AM))
+      return yield* effect
+    }).pipe(Effect.provide(Layer.merge(services, TestClock.layer())))
+  )
+
+const time = (t: DateTime.Utc) => DateTime.formatIso(t)
+
+describe('reading the plan', () => {
+  it('plans around timed events on every calendar and ignores all-day events', async () => {
+    const text = await atMonday8am(previewReport)
+    const lines = text.split('\n')
+    const start = lines.indexOf('Scheduled today and tomorrow')
+    expect(lines[0]?.startsWith('ROOM: ')).toBeTruthy()
+    expect(lines.slice(start + 1, start + 3)).toStrictEqual([
+      '  Mon 08:45–09:00  Call the bank',
+      '  Mon 18:00–18:05  Read chapter (no estimate)',
+    ])
+  })
+
+  it('gives the UI the same blocks and events, and survives JSON', async () => {
+    const view = await atMonday8am(readPlan(new Map()).pipe(Effect.map(agenda)))
+    const codec = Schema.toCodecJson(Agenda)
+    const wire = JSON.stringify(Schema.encodeSync(codec)(view))
+    const back = Schema.decodeUnknownSync(codec)(JSON.parse(wire))
+    expect(back.headline.startsWith('ROOM: ')).toBeTruthy()
+    expect(back.events.map((e) => [e.title, time(e.start)])).toStrictEqual([
+      ['Standup', '2026-12-14T13:00:00.000Z'],
+      ['Team call', '2026-12-14T13:30:00.000Z'],
+    ])
+    expect(
+      back.blocks.map((b) => [b.title, time(b.start), b.placement, b.estimated])
+    ).toStrictEqual([
+      ['Call the bank', '2026-12-14T13:45:00.000Z', 'Scheduled', true],
+      ['Read chapter', '2026-12-14T23:00:00.000Z', 'Scheduled', false],
+    ])
+  })
+
+  it('reads a legacy block and saves it as scheduled', () => {
+    const block = {
+      id: 'a',
+      title: 'Call the bank',
+      start: '2026-12-14T15:00:00.000Z',
+      end: '2026-12-14T15:15:00.000Z',
+      placement: 'Booked',
+      estimated: true,
+    }
+    const codec = Schema.toCodecJson(AgendaBlock)
+    const restored = Schema.decodeSync(codec)(block)
+    expect(restored.placement).toBe('Scheduled')
+    expect(Schema.encodeSync(codec)(restored)).toStrictEqual({
+      ...block,
+      placement: 'Scheduled',
+    })
+  })
+
+  it('keeps the blocks the saved plan committed to, then saves the new plan', async () => {
+    const { saved, blocks } = await atMonday8am(
+      Effect.gen(function* holdSavedBlocks() {
+        const store = yield* PlanStore
+        const first = (yield* replan).view
+        // Pretend the last plan put the bank call at 10:00.
+        yield* store.save({
+          ...first,
+          blocks: first.blocks.map((b) =>
+            b.title === 'Call the bank'
+              ? {
+                  ...b,
+                  start: at('2026-12-14T10:00'),
+                  end: at('2026-12-14T10:15'),
+                }
+              : b
+          ),
+        })
+        const { view } = yield* replan
+        return { saved: yield* store.load, blocks: view.blocks }
+      })
+    )
+    const bank = blocks.find((b) => b.title === 'Call the bank')
+    expect(bank && time(bank.start)).toBe('2026-12-14T15:00:00.000Z')
+    expect(saved.pipe(Option.map((a) => a.blocks))).toStrictEqual(
+      Option.some(blocks)
+    )
+  })
+})
