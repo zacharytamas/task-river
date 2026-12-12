@@ -56,6 +56,8 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('08:00–08:30'))
           .toExist()
+          .expect(Locator.text('Fixed'))
+          .toHaveCount(1)
           .expect(Locator.text('Tue, Dec 15'))
           .toExist()
           .expect(Locator.text('Call the bank'))
