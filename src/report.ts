@@ -24,6 +24,8 @@ const local =
       ...options,
     })
 export const clock = local({ hour: '2-digit', minute: '2-digit' })
+export const clockRange = ({ start, end }: Interval) =>
+  `${clock(start)}–${clock(end)}`
 const dayClock = local({ weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const date = local({ weekday: 'short', month: 'short', day: 'numeric' })
 // Noon UTC falls on the same New York calendar day.
