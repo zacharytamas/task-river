@@ -50,9 +50,21 @@ describe(report, () => {
         }),
       ],
     })
+    expect(lines.join('\n')).toContain(
+      'no additional deadlines would be missed'
+    )
     expect(lines[0]).toBe(
       'SLIPPING: 1 upcoming deadline missed. "Read": due Mon 23:00, planned to finish Tue 18:30.'
     )
+  })
+
+  it('explains a full window with no scheduled work', () => {
+    const lines = run({
+      now: MONDAY_8AM,
+      actions: [action('Read')],
+      busy: [span('2026-12-14T08:00', '2026-12-21T00:00')],
+    })
+    expect(lines[0]).toBe('TIGHT: 1 task found no opening this week.')
   })
 
   it('lists scheduled blocks in time order and marks default lengths', () => {
