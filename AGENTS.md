@@ -92,19 +92,14 @@ Write code that is **accessible, performant, type-safe, and maintainable**. Focu
 
 ### Framework-Specific Guidance
 
-**Next.js:**
+**Effect:**
 
-- Use Next.js `<Image>` component for images
-- Use `next/head` or App Router metadata API for head elements
-- Use Server Components for async data fetching instead of async Client Components
+- Effect ships its own agent guidance inside its package. Read `node_modules/effect/AGENTS.md` before writing or reviewing Effect code, and follow it over what you remember about Effect, which may describe an older version
+- For API details, read the installed source under `node_modules/effect/src` rather than external docs
 
 **React 19+:**
 
 - Use ref as a prop instead of `React.forwardRef`
-
-**Solid/Svelte/Vue/Qwik:**
-
-- Use `class` and `for` attributes (not `className` or `htmlFor`)
 
 ---
 
