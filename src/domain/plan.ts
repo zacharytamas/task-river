@@ -108,7 +108,13 @@ const earliest = (
     }
     return start + length <= w.end ? { start, end: start + length } : undefined
   }
-  return windows.map(fit).find((s) => s !== undefined)
+  for (const w of windows) {
+    const block = fit(w)
+    if (block) {
+      return block
+    }
+  }
+  return undefined
 }
 
 const holdReason = (a: Action): Reason | undefined => {
