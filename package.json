@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
+    "@mdi/js": "^7.4.47",
     "effect": "4.2.1"
   },
   "devDependencies": {

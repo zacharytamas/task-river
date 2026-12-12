@@ -6,7 +6,7 @@ import { clockRange } from '#report.ts'
 
 export const AgendaRow = <M>(h: Html.H<M>, item: AgendaBlock | AgendaEvent) =>
   h.li
-    .class('mb-0.5 flex items-baseline gap-3 border-l-3 py-1 pl-2')
+    .class('mb-0.5 flex gap-3 border-l-3 py-1 pl-2')
     .children(
       h.time.class('whitespace-nowrap tabular-nums').children(clockRange(item)),
       h.span
