@@ -29,11 +29,11 @@ const readWith = (result: unknown) =>
   }).pipe(Effect.provide(omniFocus(fakeExecutor(result)).reader))
 
 describe('OmniFocus', () => {
-  it('returns the backlog with its evening-only actions', async () => {
+  it('keeps only evening matches in the remaining backlog', async () => {
     const backlog = await Effect.runPromise(
       readWith({
         snapshot: { tasks: [task('a'), task('b')] },
-        evening: { tasks: [{ id: 'b' }], omitted: 0 },
+        evening: { tasks: [{ id: 'finished' }, { id: 'b' }], omitted: 0 },
       })
     )
     expect(backlog.actions.map((a) => a.id)).toStrictEqual(['a', 'b'])

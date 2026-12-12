@@ -58,7 +58,10 @@ const normalize = (read: typeof Read.Type) => {
       const { availability: _availability, repeat: _repeat, ...action } = task
       return { ...action, hold: holdFor(task) }
     }),
-    evening: new Set(read.evening.tasks.map((t) => t.id)),
+    // The separate tag lookup can include tasks outside the remaining backlog.
+    evening: new Set(tasks.map((t) => t.id)).intersection(
+      new Set(read.evening.tasks.map((t) => t.id))
+    ),
     proofs: new Map(
       tasks
         .filter((t) => t.repeat === null || t.repeat === undefined)

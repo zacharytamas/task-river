@@ -45,6 +45,7 @@ export const paired = (provider: TaskCompletion['Service']) =>
   )
 
 export const snapshot = (value: TaskSnapshot) => {
+  // Providers report only unfinished predecessors. A dangling edge means an incomplete read.
   const ids = new Set(value.actions.map((a) => a.id))
   if (
     ids.size !== value.actions.length ||
