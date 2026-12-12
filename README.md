@@ -25,6 +25,7 @@ The next plan keeps eligible blocks for today and tomorrow. An active block reta
 Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`. The server pairs that same source with `TaskCompletion`. The in-memory provider in `src/services/memory.ts` runs without Executor. Run `bun run test src/services/providers.test.ts` to exercise both providers with a synthetic calendar.
 
 - `bun run test` runs the Vitest suite.
+- `bun run bench` runs the planner and pressure assessment offline on six synthetic backlogs. It reports median and 95th percentile times over 25 runs after one warmup, plus deadline misses and the signal. It excludes network and storage time. Use `generatedWeek(seed, size)` in `src/domain/scenarios.ts` to replay a generated case.
 - `bun run typecheck` runs strict tsrs over `src/`, including Effect diagnostics.
 - `bun run check` and `bun run fix` run Ultracite (Oxlint and Oxfmt).
 
