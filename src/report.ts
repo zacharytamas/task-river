@@ -179,7 +179,6 @@ export const report = (input: ReportInput): string => {
 
   return [
     headline(input, title),
-    'Calendar space is not a promise of productive capacity.',
     'Fastmail and OmniFocus are read-only.',
     ...section('Windows', windowLines(input.pressure)),
     ...section(
