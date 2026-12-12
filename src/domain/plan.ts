@@ -183,10 +183,11 @@ const makePlanner = (input: PlanInput): Planner => {
   const dayWindows = days.map((d) => span(dayWindow(d)))
   const eveningWindows = days.map((d) => span(eveningWindow(d)))
   const length = (a: Action) => {
-    if (a.kind === 'actionGroup') {
+    const { estimatedMinutes: e } = a
+    // These pass on their deadline without reserving time of their own.
+    if (a.kind === 'actionGroup' || e._tag === 'Unreadable') {
       return 0
     }
-    const { estimatedMinutes: e } = a
     return (e._tag === 'Explicit' ? e.minutes : input.defaultMinutes) * MINUTE
   }
   return {
