@@ -60,7 +60,7 @@ export const Week = (
   tab: AgendaTab
 ) => {
   const { events, blocks, now } = latest.agenda
-  const planTime = DateTime.toEpochMillis(now)
+  const { revision } = latest
   const items = [...events, ...blocks].toSorted(byStart)
   return h.div.class('mx-auto max-w-2xl').children(
     WeekHeader(h, latest),
@@ -70,7 +70,7 @@ export const Week = (
       planningDays(now)
         .slice(...daySlice[tab])
         .map((day) =>
-          Day(h, day, itemsForDay(day, now, items), planTime, pending)
+          Day(h, day, itemsForDay(day, now, items), revision, pending)
         )
     )
   )

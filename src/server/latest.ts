@@ -30,6 +30,8 @@ export class RefreshFailed extends Schema.TaggedError<RefreshFailed>()(
 
 export class StaleTask extends Data.TaggedError('StaleTask') {}
 
+const issue = (agenda: Agenda) => ({ agenda, revision: crypto.randomUUID() })
+
 /**
  * Serves the newest plan at once and refreshes an old one in the background.
  * Only the very first read, with nothing saved, waits for OmniFocus.
@@ -41,7 +43,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   store: PlanStore['Service'],
   write: OmniFocus['Service']['complete']
 ) {
-  const cache = yield* Ref.make(yield* store.load)
+  const cache = yield* Ref.make((yield* store.load).pipe(Option.map(issue)))
   const failure = yield* Ref.make<{
     error: RefreshFailed
     retryAt: number
@@ -50,10 +52,12 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   // Serialize completions and publishing a new plan, leaving slow reads outside the lock.
   const lock = yield* Semaphore.make(1)
 
-  const publish = Effect.fnUntraced(function* publish(agenda: Agenda) {
-    yield* Ref.set(cache, Option.some(agenda))
+  const publish = Effect.fnUntraced(function* publish(
+    plan: ReturnType<typeof issue>
+  ) {
+    yield* Ref.set(cache, Option.some(plan))
     yield* Ref.set(failure, null)
-    yield* store.save(agenda)
+    yield* store.save(plan.agenda)
   })
 
   const recordFailure = Effect.fnUntraced(function* recordFailure(
@@ -84,7 +88,8 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
       if (failed && (yield* Clock.currentTimeMillis) < failed.retryAt) {
         return yield* failed.error
       }
-      return yield* read(current).pipe(
+      return yield* read(Option.none()).pipe(
+        Effect.map(issue),
         Effect.tapError(recordFailure),
         Effect.tap(publish)
       )
@@ -93,7 +98,9 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
 
   const refreshInBackground = Effect.gen(function* refreshInBackground() {
     const saved = yield* Ref.get(cache)
-    const result = yield* Effect.result(read(saved))
+    const result = yield* Effect.result(
+      read(saved.pipe(Option.map((plan) => plan.agenda)))
+    )
     yield* lock.withPermit(
       Effect.gen(function* commitRefresh() {
         // A completion can replace the snapshot while the read waits for this lock.
@@ -104,7 +111,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
           yield* recordFailure(result.failure)
           return
         }
-        yield* publish(result.success)
+        yield* publish(issue(result.success))
       })
     )
   })
@@ -112,12 +119,12 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   const get: Effect.Effect<Latest, RefreshFailed> = Effect.gen(function* get() {
     const current = yield* Ref.get(cache)
     if (Option.isNone(current)) {
-      return { agenda: yield* first, refreshing: false, problem: null }
+      return { ...(yield* first), refreshing: false, problem: null }
     }
     const now = yield* Clock.currentTimeMillis
     const old =
-      current.value.signal === 'PENDING' ||
-      now - DateTime.toEpochMillis(current.value.now) > FRESH_MILLIS
+      current.value.agenda.signal === 'PENDING' ||
+      now - DateTime.toEpochMillis(current.value.agenda.now) > FRESH_MILLIS
     const failed = yield* Ref.get(failure)
     if (old && (!failed || now >= failed.retryAt)) {
       yield* FiberHandle.run(background, refreshInBackground, {
@@ -126,21 +133,18 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
       })
     }
     return {
-      agenda: current.value,
+      ...current.value,
       refreshing: Option.isSome(yield* FiberHandle.get(background)),
       problem: failed?.error.message ?? null,
     }
   })
   const complete = Effect.fn('LatestAgenda.complete')(
-    function* complete({ id, planTime }: CompleteTaskRequest) {
+    function* complete({ id, revision }: CompleteTaskRequest) {
       const current = yield* Ref.get(cache)
-      const agenda = Option.getOrUndefined(current)
+      const plan = Option.getOrUndefined(current)
+      const agenda = plan?.agenda
       const block = agenda?.blocks.find((b) => b.id === id)
-      if (
-        !agenda ||
-        !block ||
-        DateTime.toEpochMillis(agenda.now) !== planTime
-      ) {
+      if (!agenda || !block || plan?.revision !== revision) {
         return yield* new StaleTask()
       }
       yield* write(block).pipe(
@@ -153,10 +157,13 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
         })
       )
       yield* publish({
-        ...agenda,
-        blocks: agenda.blocks.filter((b) => b.id !== id),
-        signal: 'PENDING',
-        headline: 'Waiting for an updated plan.',
+        revision: plan.revision,
+        agenda: {
+          ...agenda,
+          blocks: agenda.blocks.filter((b) => b.id !== id),
+          signal: 'PENDING',
+          headline: 'Waiting for an updated plan.',
+        },
       })
       // Replace any read begun before completion so it cannot restore the released block.
       yield* FiberHandle.run(background, refreshInBackground, {

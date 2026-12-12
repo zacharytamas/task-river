@@ -216,7 +216,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
         const server = yield* makeLatest(refresh, store, () => Effect.void)
         yield* server.complete({
           id: block.id,
-          planTime: DateTime.toEpochMillis(saved.now),
+          revision: (yield* server.get).revision,
         })
         yield* TestClock.adjust(0)
         return yield* server.get
