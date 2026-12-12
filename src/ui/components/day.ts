@@ -19,9 +19,9 @@ export const Day = (
   h.section
     .key(day)
     .children(
-      h.h2(dateOf(day)),
+      h.h2.class('mt-5 mb-2 text-base/[1.4] font-bold').children(dateOf(day)),
       items.length === 0
-        ? h.p.class('empty').children('Nothing planned.')
+        ? h.p.class('text-muted').children('Nothing planned.')
         : h.ol(
             items.map((item) =>
               'placement' in item

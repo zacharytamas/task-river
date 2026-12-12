@@ -1,3 +1,16 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-muted: var(--muted);
+  --color-room: var(--room);
+  --color-tight: var(--tight);
+  --color-slipping: var(--slipping);
+  --color-event: var(--event);
+  --color-task: var(--block);
+}
+
 :root {
   color-scheme: light dark;
   --room: #2f7d4f;
@@ -23,89 +36,21 @@
   }
 }
 
-body {
-  margin: 0;
-  padding: 16px;
-  background: var(--bg);
-  color: var(--fg);
-  font:
-    15px/1.4 system-ui,
-    sans-serif;
-}
+@layer base {
+  body {
+    padding: 16px;
+    background: var(--bg);
+    color: var(--fg);
+    font:
+      15px/1.4 system-ui,
+      sans-serif;
+  }
 
-.signal {
-  border-left: 4px solid var(--muted);
-  padding-left: 12px;
-  margin-bottom: 24px;
-}
-.signal.room {
-  border-color: var(--room);
-}
-.signal.tight {
-  border-color: var(--tight);
-}
-.signal.slipping {
-  border-color: var(--slipping);
-}
-.caveat,
-.empty,
-small {
-  color: var(--muted);
-}
+  p {
+    margin-block: 1em;
+  }
 
-h2 {
-  font-size: 1rem;
-  margin: 20px 0 8px;
-}
-
-ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-li {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-  padding: 4px 0 4px 8px;
-  border-left: 3px solid var(--block);
-  margin-bottom: 2px;
-}
-li.event {
-  border-color: var(--event);
-  color: var(--muted);
-}
-li.active {
-  font-weight: 600;
-}
-time {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-li span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-li button {
-  color: var(--block);
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  padding: 5px 9px;
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-li button:hover:enabled {
-  background: color-mix(in srgb, var(--block) 10%, transparent);
-}
-li button:disabled {
-  color: var(--muted);
-  cursor: wait;
-}
-
-li small {
-  margin-left: 8px;
+  small {
+    font-size: smaller;
+  }
 }
