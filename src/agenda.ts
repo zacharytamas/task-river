@@ -1,8 +1,9 @@
-import { DateTime, Option, Schema } from 'effect'
+import { Option, Schema } from 'effect'
 
 import { EventId } from '#domain/calendar.ts'
 import { ActionId, TaskOccurrence } from '#domain/omnifocus.ts'
 import { Signal } from '#domain/pressure.ts'
+import { byStart } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
 
@@ -38,9 +39,6 @@ export const Agenda = Schema.Struct({
   blocks: Schema.Array(AgendaBlock),
 })
 export type Agenda = typeof Agenda.Type
-
-const byStart = (a: { start: DateTime.Utc }, b: { start: DateTime.Utc }) =>
-  DateTime.toEpochMillis(a.start) - DateTime.toEpochMillis(b.start)
 
 export const agenda = ({
   input,
