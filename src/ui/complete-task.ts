@@ -21,6 +21,9 @@ const problemFor = (status: number, label: string) => {
     case 422: {
       return 'This task changed. Check the updated agenda before trying again.'
     }
+    case 428: {
+      return 'Executor paused this request. Check the Swiss completion tool’s approval settings.'
+    }
     default: {
       return uncertain(label)
     }

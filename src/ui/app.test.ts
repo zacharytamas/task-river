@@ -555,6 +555,10 @@ describe('the week page', () => {
     [204, null],
     [409, 'The plan changed. Check the updated task before completing it.'],
     [422, 'This task changed. Check the updated agenda before trying again.'],
+    [
+      428,
+      'Executor paused this request. Check the Swiss completion tool’s approval settings.',
+    ],
     [502, 'Could not confirm completion. Check OmniFocus before trying again.'],
   ] as const)(
     'posts once and refreshes after a %i response',
