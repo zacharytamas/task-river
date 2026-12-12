@@ -57,19 +57,24 @@ export const memoryTasks = (scope: string, initial: readonly MemoryTask[]) =>
             ) {
               return [false, tasks] as const
             }
-            const remaining = tasks.flatMap((t) => {
-              if (t === current) {
-                return current.next ? [issue(current.next)] : []
+            const successor = current.next && issue(current.next)
+            const remaining = tasks.flatMap((original) => {
+              const task = original === current ? successor : original
+              if (!task) {
+                return []
               }
-              if (current.next || !t.action.predecessorIds.includes(id)) {
-                return [t]
+              if (
+                successor?.action.id === id ||
+                !task.action.predecessorIds.includes(id)
+              ) {
+                return [task]
               }
               return [
                 {
-                  ...t,
+                  ...task,
                   action: {
-                    ...t.action,
-                    predecessorIds: t.action.predecessorIds.filter(
+                    ...task.action,
+                    predecessorIds: task.action.predecessorIds.filter(
                       (p) => p !== id
                     ),
                   },

@@ -127,6 +127,42 @@ describe.each(environments)('%s', (_, provider) => {
 })
 
 describe('provider identity', () => {
+  it.each([
+    { nextId: 'a', expected: ['a', 'b'] },
+    { nextId: 'new', expected: ['b'] },
+  ])(
+    'keeps only live dependencies when a rolls over to $nextId',
+    async ({ nextId, expected }) => {
+      const provider = memoryTasks('dependencies', [
+        {
+          action: action('a'),
+          occurrence: 'first',
+          next: { action: action(nextId), occurrence: 'second' },
+        },
+        { action: action('b'), occurrence: 'other' },
+        {
+          action: action('dependent', { predecessorIds: [id('a'), id('b')] }),
+          occurrence: 'dependent',
+        },
+      ])
+      const remaining = await Effect.runPromise(
+        Effect.gen(function* rollover() {
+          const { source, complete } = yield* TaskCompletion
+          const proof = (yield* source.read).proofs.get(id('a'))
+          if (!proof) {
+            return yield* Effect.die('Missing proof')
+          }
+          yield* complete({ id: id('a'), title: 'a', proof })
+          return yield* source.read
+        }).pipe(Effect.provide(provider))
+      )
+      expect(remaining.proofs.get(id(nextId))?.occurrence).toBe('second')
+      expect(
+        remaining.actions.find((a) => a.id === 'dependent')?.predecessorIds
+      ).toStrictEqual(expected)
+    }
+  )
+
   it('returns 409 for a replay after rollover without exposing evidence or completing twice', async () => {
     const provider = memoryTasks('http', [
       {
