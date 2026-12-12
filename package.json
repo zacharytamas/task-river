@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "bench": "bun src/domain/benchmark.ts",
     "preview": "bun src/main.ts preview",
     "dev": "vite",
     "build": "vite build",
