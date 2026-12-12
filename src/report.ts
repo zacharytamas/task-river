@@ -24,8 +24,6 @@ const local =
       ...options,
     })
 export const clock = local({ hour: '2-digit', minute: '2-digit' })
-export const clockRange = ({ start, end }: Interval) =>
-  `${clock(start)}–${clock(end)}`
 const dayClock = local({ weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const date = local({ weekday: 'short', month: 'short', day: 'numeric' })
 // Noon UTC falls on the same New York calendar day.
@@ -36,14 +34,18 @@ const monthDay = local({ month: 'short', day: 'numeric' })
 const dateClock = (t: DateTime.DateTime) => `${monthDay(t)} ${clock(t)}`
 const range = (i: Interval) => `${dayClock(i.start)}–${clock(i.end)}`
 
-const duration = (minutes: number) => {
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  if (hours === 0) {
-    return `${rest}m`
+const durationWithUnits =
+  (hour: string, minute: string) => (minutes: number) => {
+    const hours = Math.floor(minutes / 60)
+    const rest = minutes % 60
+    if (hours === 0) {
+      return `${rest}${minute}`
+    }
+    return rest === 0 ? `${hours}${hour}` : `${hours}${hour} ${rest}${minute}`
   }
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
-}
+
+const duration = durationWithUnits('h', 'm')
+export const agendaDuration = durationWithUnits(' hr', ' min')
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 

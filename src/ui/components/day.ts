@@ -22,11 +22,13 @@ export const Day = (
       h.h2.class('mt-5 mb-2 text-base/[1.4] font-bold').children(dateOf(day)),
       items.length === 0
         ? h.p.class('text-muted').children('Nothing planned.')
-        : h.ol(
-            items.map((item) =>
-              'placement' in item
-                ? TaskItem(h, item, planTime, pending)
-                : EventItem(h, item)
+        : h.ol
+            .class('border-t border-muted/25')
+            .children(
+              items.map((item) =>
+                'placement' in item
+                  ? TaskItem(h, item, planTime, pending)
+                  : EventItem(h, item)
+              )
             )
-          )
     )
