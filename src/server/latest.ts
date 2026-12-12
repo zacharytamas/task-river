@@ -13,6 +13,7 @@ import {
 } from 'effect'
 
 import type { SavedPlan, CompleteTaskRequest, Latest } from '#agenda.ts'
+import type { ActionId } from '#domain/task.ts'
 import { replanFrom } from '#replan.ts'
 import { Calendar } from '#services/calendar.ts'
 import { PlanStore } from '#services/plan-store.ts'
@@ -34,13 +35,49 @@ export class RefreshFailed extends Schema.TaggedError<RefreshFailed>()(
 
 export class StaleTask extends Data.TaggedError('StaleTask') {}
 
-const issue = (agenda: SavedPlan) => ({ agenda, revision: crypto.randomUUID() })
+interface IssuedPlan {
+  readonly agenda: SavedPlan
+  readonly revision: string
+  readonly rowRevisions: ReadonlyMap<ActionId, string>
+}
 
-const publicPlan = ({ agenda, revision }: ReturnType<typeof issue>) => ({
+// Keep a tap valid across unrelated refreshes only for writes conditional on the same
+// provider evidence. Removal, a changed task or a server restart retires the old button.
+const issue = (agenda: SavedPlan, previous?: IssuedPlan): IssuedPlan => {
+  const prior = new Map(previous?.agenda.blocks.map((b) => [b.id, b]))
+  const rowRevisions = new Map<ActionId, string>()
+  for (const { id, title, proof } of agenda.blocks) {
+    if (!proof?.conditional) {
+      continue
+    }
+    const old = prior.get(id)
+    const unchanged =
+      old?.title === title &&
+      old.proof?.conditional &&
+      old.proof.evidence === proof.evidence &&
+      old.proof.occurrence === proof.occurrence
+    const retained = unchanged ? previous?.rowRevisions.get(id) : undefined
+    rowRevisions.set(id, retained ?? crypto.randomUUID())
+  }
+  return { agenda, revision: crypto.randomUUID(), rowRevisions }
+}
+
+const publicPlan = (
+  { agenda, revision, rowRevisions }: IssuedPlan,
+  external: TaskCompletion['Service']['external']
+) => ({
   revision,
   agenda: {
     ...agenda,
-    blocks: agenda.blocks.map(({ proof: _proof, ...block }) => block),
+    blocks: agenda.blocks.map((saved) => {
+      const { proof: _proof, ...block } = saved
+      const completionRevision = rowRevisions.get(saved.id)
+      if (completionRevision) {
+        return { ...block, completionRevision }
+      }
+      const link = external?.(saved)
+      return link ? { ...block, external: link } : block
+    }),
   },
 })
 
@@ -53,7 +90,8 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     saved: Option.Option<SavedPlan>
   ) => Effect.Effect<SavedPlan, RefreshFailed>,
   store: PlanStore['Service'],
-  write: TaskCompletion['Service']['complete']
+  write: TaskCompletion['Service']['complete'],
+  external?: TaskCompletion['Service']['external']
 ) {
   const scope = cacheKey(store.scope)
   const cache = yield* Ref.make((yield* store.load).pipe(Option.map(issue)))
@@ -124,7 +162,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
           yield* recordFailure(result.failure)
           return
         }
-        yield* publish(issue(result.success))
+        yield* publish(issue(result.success, Option.getOrUndefined(saved)))
       })
     )
   })
@@ -134,7 +172,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     if (Option.isNone(current)) {
       return {
         scope,
-        ...publicPlan(yield* first),
+        ...publicPlan(yield* first, external),
         refreshing: false,
         problem: null,
       }
@@ -152,7 +190,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     }
     return {
       scope,
-      ...publicPlan(current.value),
+      ...publicPlan(current.value, external),
       refreshing: Option.isSome(yield* FiberHandle.get(background)),
       problem: failed?.error.message ?? null,
     }
@@ -163,17 +201,27 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
       const plan = Option.getOrUndefined(current)
       const agenda = plan?.agenda
       const block = agenda?.blocks.find((b) => b.id === id)
-      if (!agenda || !block || plan?.revision !== revision) {
+      if (
+        !plan ||
+        !agenda ||
+        !block ||
+        (plan.revision !== revision && plan.rowRevisions.get(id) !== revision)
+      ) {
         return yield* new StaleTask()
       }
       yield* write(block).pipe(
         Effect.timeoutOrElse({
           duration: REQUEST_TIMEOUT,
           orElse: () => Effect.fail(new CompletionUnconfirmed({})),
-        })
+        }),
+        Effect.tapError(() =>
+          FiberHandle.run(background, refreshInBackground, {
+            startImmediately: false,
+          })
+        )
       )
       yield* publish({
-        revision: plan.revision,
+        ...plan,
         agenda: {
           ...agenda,
           blocks: agenda.blocks.filter((b) => b.id !== id),
@@ -216,7 +264,8 @@ export class LatestAgenda extends Context.Service<
             Effect.mapError(({ message }) => new RefreshFailed({ message }))
           ),
         store,
-        writer.complete
+        writer.complete,
+        writer.external
       )
     })
   )
