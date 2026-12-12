@@ -69,10 +69,62 @@ describe('OmniFocus', () => {
     expect([...backlog.evening]).toStrictEqual(['b'])
   })
 
+  it('matches direct and nested evening tags once, in snapshot order', async () => {
+    const root = 'fgwMbsDcY56'
+    const tags = [
+      { id: 'deep', parentId: 'child' },
+      { id: 'child', parentId: root },
+      { id: root, parentId: 'slot' },
+      { id: 'sibling', parentId: 'slot' },
+      { id: 'slot', parentId: null },
+    ]
+    const tasks = [
+      { ...task('first'), tagIds: ['deep', root] },
+      { ...task('second'), tagIds: ['sibling'] },
+      { ...task('third'), tagIds: ['deep'] },
+      { ...task('fourth'), tagIds: [root] },
+    ]
+    const current = await Effect.runPromise(
+      readWith({ snapshot: { tags, tasks } })
+    )
+    const previous = await Effect.runPromise(
+      readWith({
+        snapshot: { tasks },
+        evening: {
+          tasks: [{ id: 'first' }, { id: 'third' }, { id: 'fourth' }],
+          omitted: 0,
+        },
+      })
+    )
+    expect([...current.evening]).toStrictEqual(['first', 'third', 'fourth'])
+    expect(current).toStrictEqual(previous)
+  })
+
   it.each([
     { tasks: [task('a'), task('a')] },
+    { tasks: [], tags: [] },
+    {
+      tasks: [{ ...task('a'), tagIds: ['missing'] }],
+      tags: [{ id: 'fgwMbsDcY56', parentId: null }],
+    },
+    {
+      tasks: [],
+      tags: [
+        { id: 'fgwMbsDcY56', parentId: null },
+        { id: 'fgwMbsDcY56', parentId: null },
+      ],
+    },
     { tasks: [{ ...task('a'), predecessorIds: ['missing'] }] },
     { tasks: [task('a')], omitted: 1 },
+    { tasks: [task('a')], tags: [{ id: 'fgwMbsDcY56', parentId: null }] },
+    {
+      tasks: [],
+      tags: [
+        { id: 'fgwMbsDcY56', parentId: 'loop' },
+        { id: 'loop', parentId: 'fgwMbsDcY56' },
+      ],
+    },
+    { tasks: [], tags: [{ id: 'fgwMbsDcY56', parentId: 'missing' }] },
   ])('rejects incomplete or ambiguous snapshots (%#)', async (snapshot) => {
     const error = await Effect.runPromise(
       Effect.flip(readWith({ snapshot, evening: { tasks: [], omitted: 0 } }))

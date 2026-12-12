@@ -52,7 +52,6 @@ const swiss = (enriched: boolean) => {
           }
         }
         return {
-          evening: { tasks: [{ id: 'b' }], omitted: 0 },
           snapshot: {
             tracked: [],
             tags: [
@@ -86,7 +85,7 @@ const swiss = (enriched: boolean) => {
 }
 const environments = [
   ['memory', () => memory('test')],
-  ['Swiss with snapshot repeat metadata', () => swiss(true)],
+  ['Swiss with tag ancestry', () => swiss(true)],
   ['Swiss without snapshot repeat metadata', () => swiss(false)],
 ] as const
 describe.each(environments)('%s', (_, provider) => {

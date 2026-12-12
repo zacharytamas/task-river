@@ -25,6 +25,7 @@ const EstimateFromMinutes = Schema.Unknown.pipe(
 export const Action = Schema.Struct({
   id: ActionId,
   name: Schema.String,
+  tagIds: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   repeat: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ rule: Schema.String }))
   ),
@@ -44,6 +45,14 @@ export type Action = typeof Action.Type
 
 export const Snapshot = Schema.Struct({
   tasks: Schema.Array(Action),
+  tags: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.NonEmptyString,
+        parentId: Schema.NullOr(Schema.NonEmptyString),
+      })
+    )
+  ),
   omitted: Schema.optionalKey(Schema.Literal(0)),
 })
 export type Snapshot = typeof Snapshot.Type

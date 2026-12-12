@@ -19,18 +19,19 @@ const EVENING_TAG = 'fgwMbsDcY56'
 
 const Read = Schema.Struct({
   snapshot: Snapshot,
-  evening: Schema.Struct({
-    tasks: Schema.Array(Schema.Struct({ id: ActionId })),
-    // Any omitted match would let an evening-only task slip into the daytime.
-    omitted: Schema.Literal(0),
-  }),
+  evening: Schema.optionalKey(
+    Schema.Struct({
+      tasks: Schema.Array(Schema.Struct({ id: ActionId })),
+      // Any omitted match would let an evening-only task slip into the daytime.
+      omitted: Schema.Literal(0),
+    })
+  ),
 })
 
-const SCRIPT = `const [snapshot, evening] = await Promise.all([
-  tools.swiss.org.swiss.omnifocus_schedule_snapshot({}),
-  tools.swiss.org.swiss.omnifocus_find_tasks({ tag: '${EVENING_TAG}' }),
-])
-return { snapshot: unpack(snapshot), evening: unpack(evening) }`
+const SCRIPT = `const snapshot = unpack(await tools.swiss.org.swiss.omnifocus_schedule_snapshot({}))
+if ('tags' in snapshot) return { snapshot }
+const evening = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks({ tag: '${EVENING_TAG}' }))
+return { snapshot, evening }`
 
 const holdFor = (task: SwissTask): Action['hold'] => {
   const { blocked, reasons } = task.availability
@@ -51,24 +52,79 @@ const holdFor = (task: SwissTask): Action['hold'] => {
   return explained ? null : 'BlockedUnexplained'
 }
 
-const normalize = (read: typeof Read.Type) => {
+const invalidTags = () =>
+  new TaskReadError({ message: 'Incomplete OmniFocus tag hierarchy.' })
+
+const eveningIds = Effect.fnUntraced(function* eveningIds({
+  snapshot: { tasks, tags },
+  evening,
+}: typeof Read.Type) {
+  if (!tags) {
+    if (!evening) {
+      return yield* invalidTags()
+    }
+    // The separate tag lookup can include tasks outside the remaining backlog.
+    return new Set(tasks.map((t) => t.id)).intersection(
+      new Set(evening.tasks.map((t) => t.id))
+    )
+  }
+  const parents = new Map(tags.map((t) => [t.id, t.parentId]))
+  if (parents.size !== tags.length || !parents.has(EVENING_TAG)) {
+    return yield* invalidTags()
+  }
+  const eveningTags = new Set<string>()
+  for (const tag of tags) {
+    const path = new Set<string>()
+    let id: string | null = tag.id
+    while (id !== null) {
+      if (path.has(id)) {
+        return yield* invalidTags()
+      }
+      path.add(id)
+      const parent = parents.get(id)
+      if (parent === undefined) {
+        return yield* invalidTags()
+      }
+      id = parent
+    }
+    if (path.has(EVENING_TAG)) {
+      eveningTags.add(tag.id)
+    }
+  }
+  const result = new Set<ActionId>()
+  for (const task of tasks) {
+    if (!task.tagIds || task.tagIds.some((id) => !parents.has(id))) {
+      return yield* invalidTags()
+    }
+    if (task.tagIds.some((id) => eveningTags.has(id))) {
+      result.add(task.id)
+    }
+  }
+  return result
+})
+
+const normalize = Effect.fnUntraced(function* normalize(
+  read: typeof Read.Type
+) {
   const { tasks } = read.snapshot
-  return snapshot({
+  return yield* snapshot({
     actions: tasks.map((task) => {
-      const { availability: _availability, repeat: _repeat, ...action } = task
+      const {
+        availability: _availability,
+        repeat: _repeat,
+        tagIds: _tags,
+        ...action
+      } = task
       return { ...action, hold: holdFor(task) }
     }),
-    // The separate tag lookup can include tasks outside the remaining backlog.
-    evening: new Set(tasks.map((t) => t.id)).intersection(
-      new Set(read.evening.tasks.map((t) => t.id))
-    ),
+    evening: yield* eveningIds(read),
     proofs: new Map(
       tasks
         .filter((t) => t.repeat === null || t.repeat === undefined)
         .map((t) => [t.id, { occurrence: null, evidence: 'check-nonrepeat' }])
     ),
   })
-}
+})
 
 const CurrentTask = Schema.Struct({
   id: ActionId,
