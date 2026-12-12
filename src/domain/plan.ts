@@ -1,9 +1,10 @@
 import { DateTime, Option, Schema } from 'effect'
 
 import { cycleIds } from '#domain/cycles.ts'
+import { repair } from '#domain/repair.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
-import { addDays, Interval, localDate, window } from '#domain/time.ts'
+import { addDays, Interval, localDate, midnight, window } from '#domain/time.ts'
 import type { LocalDate } from '#domain/time.ts'
 
 /** Keep eligible blocks in place for today and tomorrow. */
@@ -389,7 +390,7 @@ const placeWithReservations = (
     current = place({ ...p, held }, fixed, pending)
   }
   if (p.saved.size - held.size < 2) {
-    return current.result
+    return current
   }
 
   // Try prerequisites first. Each successful pass keeps more bookings and can unlock others.
@@ -409,7 +410,7 @@ const placeWithReservations = (
       }
     }
     if (protectedBlocks.size === before) {
-      return current.result
+      return current
     }
   }
 }
@@ -444,5 +445,19 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
     held: saved,
   }
   pending.sort(byUrgency(prioritized))
-  return placeWithReservations(prioritized, fixed, pending)
+  const initial = placeWithReservations(prioritized, fixed, pending)
+  return repair({
+    initial,
+    pending,
+    now: p.rawNow,
+    horizon: ms(midnight(addDays(localDate(input.now), PLANNING_DAYS))),
+    saved,
+    deadline: prioritized.deadline,
+    place: (ordered, reservations) =>
+      place(
+        { ...prioritized, saved: reservations, held: reservations },
+        fixed,
+        ordered
+      ),
+  }).result
 }
