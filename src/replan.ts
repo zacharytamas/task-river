@@ -1,11 +1,11 @@
 import { Effect, Option } from 'effect'
 
-import { agenda } from './agenda.ts'
-import type { Agenda } from './agenda.ts'
-import type { ActionId } from './domain/omnifocus.ts'
-import type { Interval } from './domain/time.ts'
-import { readPlan } from './read-plan.ts'
-import { PlanStore } from './services/plan-store.ts'
+import { agenda } from '#agenda.ts'
+import type { Agenda } from '#agenda.ts'
+import type { ActionId } from '#domain/omnifocus.ts'
+import type { Interval } from '#domain/time.ts'
+import { readPlan } from '#read-plan.ts'
+import { PlanStore } from '#services/plan-store.ts'
 
 /** What a plan committed to: the block in progress and those for today and tomorrow. */
 export const savedBlocksOf = (

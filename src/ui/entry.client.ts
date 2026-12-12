@@ -4,8 +4,8 @@ import { FetchHttpClient } from 'effect/http'
 import { Router } from 'effect/ui'
 import { BrowserRouter, HtmlHydrate } from 'effect/ui/html'
 
-import { App } from './app.ts'
-import { AppRoute } from './routes.ts'
+import { AppRoute } from '#routes.ts'
+import { App } from '#ui/app.ts'
 
 const element = (id: string) => {
   const found = document.querySelector(`#${id}`)

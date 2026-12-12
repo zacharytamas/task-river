@@ -3,9 +3,9 @@ import type { Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
-import type { Agenda } from '../agenda.ts'
-import { MONDAY_8AM } from '../domain/fixtures.ts'
-import { FRESH_MILLIS, makeLatest, RefreshFailed } from './latest.ts'
+import type { Agenda } from '#agenda.ts'
+import { MONDAY_8AM } from '#domain/fixtures.ts'
+import { FRESH_MILLIS, makeLatest, RefreshFailed } from '#server/latest.ts'
 
 const agendaAt = (now: DateTime.Utc, headline: string): Agenda => ({
   now,

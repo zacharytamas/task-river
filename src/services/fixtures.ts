@@ -1,7 +1,7 @@
 /** A stand-in Executor that decodes a canned script result, for service tests. */
 import { Effect, Layer, Schema } from 'effect'
 
-import { Executor, ExecutorError } from './executor.ts'
+import { Executor, ExecutorError } from '#services/executor.ts'
 
 export const fakeExecutor = (result: unknown) =>
   Layer.succeed(Executor)(

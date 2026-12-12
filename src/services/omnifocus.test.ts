@@ -1,8 +1,8 @@
 import { Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { fakeExecutor } from './fixtures.ts'
-import { OmniFocus } from './omnifocus.ts'
+import { fakeExecutor } from '#services/fixtures.ts'
+import { OmniFocus } from '#services/omnifocus.ts'
 
 const task = (id: string) => ({
   id,

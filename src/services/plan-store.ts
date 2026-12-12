@@ -4,7 +4,7 @@ import { BunFileSystem, BunPath } from '@effect/platform-bun'
 import { Context, Effect, Layer, Option } from 'effect'
 import { KeyValueStore } from 'effect/persistence'
 
-import { Agenda } from '../agenda.ts'
+import { Agenda } from '#agenda.ts'
 
 const KEY = 'plan'
 

@@ -2,6 +2,11 @@
   "name": "task-river",
   "private": true,
   "type": "module",
+  "imports": {
+    "#/*": null,
+    "#*.ts": "./src/*.ts",
+    "#dist/server/index.js": "./dist/server/index.js"
+  },
   "scripts": {
     "test": "vitest run",
     "preview": "bun src/main.ts preview",

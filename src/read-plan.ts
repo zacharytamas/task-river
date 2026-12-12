@@ -1,12 +1,12 @@
 import { DateTime, Effect, Option } from 'effect'
 
-import type { ActionId } from './domain/omnifocus.ts'
-import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from './domain/plan.ts'
-import { assess } from './domain/pressure.ts'
-import { addDays, localDate, wallClock } from './domain/time.ts'
-import type { Interval } from './domain/time.ts'
-import { Calendar } from './services/calendar.ts'
-import { OmniFocus } from './services/omnifocus.ts'
+import type { ActionId } from '#domain/omnifocus.ts'
+import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
+import { assess } from '#domain/pressure.ts'
+import { addDays, localDate, wallClock } from '#domain/time.ts'
+import type { Interval } from '#domain/time.ts'
+import { Calendar } from '#services/calendar.ts'
+import { OmniFocus } from '#services/omnifocus.ts'
 
 const midnight = (day: string) =>
   Option.getOrThrow(wallClock(`${day}T00:00:00`))

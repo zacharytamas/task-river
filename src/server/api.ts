@@ -3,8 +3,8 @@
 import { Effect } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 
-import { Latest } from '../agenda.ts'
-import { LatestAgenda } from './latest.ts'
+import { Latest } from '#agenda.ts'
+import { LatestAgenda } from '#server/latest.ts'
 
 const latestJson = HttpServerResponse.schemaJson(Latest)
 

@@ -1,9 +1,9 @@
 import { DateTime, Option, Schema } from 'effect'
 
-import { ActionId } from './omnifocus.ts'
-import type { Action } from './omnifocus.ts'
-import { addDays, Interval, localDate, window } from './time.ts'
-import type { LocalDate } from './time.ts'
+import { ActionId } from '#domain/omnifocus.ts'
+import type { Action } from '#domain/omnifocus.ts'
+import { addDays, Interval, localDate, window } from '#domain/time.ts'
+import type { LocalDate } from '#domain/time.ts'
 
 /** Keep eligible blocks in place for today and tomorrow. */
 export const STABILITY_DAYS = 2

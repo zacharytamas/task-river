@@ -8,11 +8,11 @@ import {
   MONDAY_8AM,
   planInput,
   span,
-} from './domain/fixtures.ts'
-import { plan } from './domain/plan.ts'
-import type { PlanInput } from './domain/plan.ts'
-import { assess } from './domain/pressure.ts'
-import { report } from './report.ts'
+} from '#domain/fixtures.ts'
+import { plan } from '#domain/plan.ts'
+import type { PlanInput } from '#domain/plan.ts'
+import { assess } from '#domain/pressure.ts'
+import { report } from '#report.ts'
 
 const run = (
   input: Partial<PlanInput> & Pick<PlanInput, 'now' | 'actions'>

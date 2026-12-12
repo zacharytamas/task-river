@@ -1,9 +1,9 @@
 import { Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { span } from '../domain/fixtures.ts'
-import { Calendar } from './calendar.ts'
-import { fakeExecutor } from './fixtures.ts'
+import { span } from '#domain/fixtures.ts'
+import { Calendar } from '#services/calendar.ts'
+import { fakeExecutor } from '#services/fixtures.ts'
 
 const event = (id: string) => ({
   id,

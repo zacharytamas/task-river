@@ -1,5 +1,5 @@
 // Serves the `vite build` output. Run through `bun run start`, which sets NODE_ENV=production.
-import { handler } from './dist/server/index.js'
+import { handler } from '#dist/server/index.js'
 
 const client = new URL('dist/client/', import.meta.url)
 const port = Number(process.env.PORT ?? 4790)

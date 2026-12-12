@@ -1,8 +1,8 @@
 import { DateTime, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { SearchEvents } from './calendar.ts'
-import type { CalendarEvent } from './calendar.ts'
+import { SearchEvents } from '#domain/calendar.ts'
+import type { CalendarEvent } from '#domain/calendar.ts'
 
 const decode = Schema.decodeUnknownSync(SearchEvents)
 

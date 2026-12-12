@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { Query } from 'effect/ui'
 
-import { Latest } from '../agenda.ts'
+import { Latest } from '#agenda.ts'
 
 export class AgendaUnavailable extends Schema.TaggedError<AgendaUnavailable>()(
   'AgendaUnavailable',

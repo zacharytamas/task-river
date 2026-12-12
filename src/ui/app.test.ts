@@ -4,12 +4,12 @@ import { HtmlScene } from 'effect/ui/html/testing'
 import { Locator } from 'effect/ui/testing'
 import { describe, expect, it } from 'vitest'
 
-import type { Agenda } from '../agenda.ts'
-import { EventId } from '../domain/calendar.ts'
-import { at, id, MONDAY_8AM } from '../domain/fixtures.ts'
-import { AppNoDeps } from './app.ts'
-import { AgendaUnavailable } from './get-agenda.ts'
-import { AppRoute } from './routes.ts'
+import type { Agenda } from '#agenda.ts'
+import { EventId } from '#domain/calendar.ts'
+import { at, id, MONDAY_8AM } from '#domain/fixtures.ts'
+import { AppRoute } from '#routes.ts'
+import { AppNoDeps } from '#ui/app.ts'
+import { AgendaUnavailable } from '#ui/get-agenda.ts'
 
 const agenda: Agenda = {
   now: MONDAY_8AM,

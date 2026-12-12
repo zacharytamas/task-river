@@ -1,11 +1,11 @@
 import { DateTime } from 'effect'
 
-import type { Action, ActionId } from './domain/omnifocus.ts'
-import { Reason } from './domain/plan.ts'
-import type { Placement } from './domain/plan.ts'
-import { SCENARIO_MINUTES } from './domain/pressure.ts'
-import type { Miss, Pressure, WindowPressure } from './domain/pressure.ts'
-import type { Interval } from './domain/time.ts'
+import type { Action, ActionId } from '#domain/omnifocus.ts'
+import { Reason } from '#domain/plan.ts'
+import type { Placement } from '#domain/plan.ts'
+import { SCENARIO_MINUTES } from '#domain/pressure.ts'
+import type { Miss, Pressure, WindowPressure } from '#domain/pressure.ts'
+import type { Interval } from '#domain/time.ts'
 
 export interface ReportInput {
   readonly actions: readonly Action[]

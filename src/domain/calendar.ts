@@ -7,7 +7,7 @@ import {
   SchemaIssue,
 } from 'effect'
 
-import { wallClock, zone } from './time.ts'
+import { wallClock, zone } from '#domain/time.ts'
 
 export const EventId = Schema.String.pipe(Schema.brand('EventId'))
 export type EventId = typeof EventId.Type

@@ -1,7 +1,7 @@
 import { DateTime, Option, Schema } from 'effect'
 
-import { ActionId } from './omnifocus.ts'
-import type { Action } from './omnifocus.ts'
+import { ActionId } from '#domain/omnifocus.ts'
+import type { Action } from '#domain/omnifocus.ts'
 import {
   STABILITY_DAYS,
   dayWindow,
@@ -10,10 +10,10 @@ import {
   PLANNING_DAYS,
   plan,
   planningDays,
-} from './plan.ts'
-import type { PlanInput } from './plan.ts'
-import { addDays, LocalDate, localDate } from './time.ts'
-import type { Interval } from './time.ts'
+} from '#domain/plan.ts'
+import type { PlanInput } from '#domain/plan.ts'
+import { addDays, LocalDate, localDate } from '#domain/time.ts'
+import type { Interval } from '#domain/time.ts'
 
 /** A window with work in it is TIGHT when less usable time than this is left. */
 export const TIGHT_MINUTES = 30

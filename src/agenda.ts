@@ -1,10 +1,10 @@
 import { DateTime, Schema } from 'effect'
 
-import { EventId } from './domain/calendar.ts'
-import { ActionId } from './domain/omnifocus.ts'
-import { Signal } from './domain/pressure.ts'
-import type { ReadPlan } from './read-plan.ts'
-import { headline } from './report.ts'
+import { EventId } from '#domain/calendar.ts'
+import { ActionId } from '#domain/omnifocus.ts'
+import { Signal } from '#domain/pressure.ts'
+import type { ReadPlan } from '#read-plan.ts'
+import { headline } from '#report.ts'
 
 /** A commitment from Fastmail the plan works around. */
 export const AgendaEvent = Schema.Struct({
