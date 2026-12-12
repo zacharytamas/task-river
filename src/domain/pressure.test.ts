@@ -39,7 +39,7 @@ describe('the signal', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
       evening: new Set([id('e')]),
-      busy: [span('2026-12-14T18:00', '2026-12-14T22:40')],
+      busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
       actions: [action('e', { minutes: 30, ...due('2026-12-14T23:00') })],
     })
     expect(pressure.signal).toBe('SLIPPING')
@@ -48,7 +48,7 @@ describe('the signal', () => {
         _tag: 'Late',
         id: id('e'),
         due: at('2026-12-14T23:00'),
-        finish: at('2026-12-15T18:30'),
+        finish: at('2026-12-15T17:30'),
       },
     ])
     expect(pressure.scenario.misses).toStrictEqual([])
@@ -98,7 +98,7 @@ describe('the signal', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
       evening: new Set([id('e')]),
-      busy: [span('2026-12-14T18:30', '2026-12-14T23:00')],
+      busy: [span('2026-12-14T17:30', '2026-12-14T23:00')],
       actions: [action('e', { minutes: 30 })],
     })
     expect(pressure.signal).toBe('TIGHT')
@@ -108,7 +108,7 @@ describe('the signal', () => {
     const pressure = run({
       now: MONDAY_8AM,
       evening: new Set([id('e')]),
-      actions: [action('e', { minutes: 6 * 60 })],
+      actions: [action('e', { minutes: 6 * 60 + 1 })],
     })
     expect(pressure.signal).toBe('TIGHT')
     expect(pressure.noSlot).toStrictEqual([id('e')])
@@ -120,13 +120,13 @@ describe('windows', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
       evening: new Set([id('e')]),
-      busy: [span('2026-12-14T18:30', '2026-12-14T23:00')],
+      busy: [span('2026-12-14T17:30', '2026-12-14T23:00')],
       actions: [action('e', { minutes: 30 })],
     })
     const [day, evening] = pressure.windows
     expect([day?.window, day?.freeMinutes, day?.tight]).toStrictEqual([
       'day',
-      360,
+      300,
       false,
     ])
     expect([

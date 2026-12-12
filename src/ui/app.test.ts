@@ -1,7 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
-import { DateTime, Effect } from 'effect'
+import { DateTime, Effect, Layer } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { Component } from 'effect/ui'
+import { KeyValueStore } from 'effect/persistence'
+import { TestClock } from 'effect/testing'
+import { Component, Query } from 'effect/ui'
 import { HtmlLocator, HtmlPlay, HtmlScene } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 import { describe, expect, it } from 'vitest'
@@ -303,7 +305,9 @@ describe('the week page', () => {
           .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
           .expect(Locator.text(problem))
           .toExist()
-          .expect(Locator.text('Offline'))
+          .expect(Locator.text('Could not refresh: Offline'))
+          .toExist()
+          .expect(Locator.text('Call the bank'))
           .toExist()
       })
     ).resolves.toBeUndefined()
@@ -327,7 +331,30 @@ describe('the week page', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('keeps the selected tab through a refresh and a failed read', async () => {
+  it('restores a recent plan before the next read and ignores expired copies', async () => {
+    const latest = { agenda, refreshing: false, problem: null }
+    const cache = Query.layer().pipe(Layer.provide(GetAgenda.persistence))
+    const source = GetAgenda.toLayer(() => Effect.succeed(latest))
+    const restore = GetAgenda.peek({}).pipe(Effect.provide(cache))
+    const { recent, expired } = await Effect.runPromise(
+      Effect.gen(function* reload() {
+        yield* GetAgenda.get({}).pipe(
+          Effect.provide(Layer.merge(source, cache))
+        )
+        const restored = yield* restore
+        yield* TestClock.adjust('25 hours')
+        return { recent: restored, expired: yield* restore }
+      }).pipe(
+        Effect.provide(
+          Layer.merge(KeyValueStore.layerMemory, TestClock.layer())
+        )
+      )
+    )
+    expect(recent).toMatchObject({ _tag: 'Success', value: latest })
+    expect(expired._tag).toBe('Initial')
+  })
+
+  it('keeps the agenda on the selected tab until a refresh succeeds', async () => {
     const later: Agenda = {
       ...agenda,
       blocks: [
@@ -341,19 +368,36 @@ describe('the week page', () => {
         },
       ],
     }
+    const cached = { agenda: later, refreshing: false, problem: null }
+    const offline = new AgendaUnavailable({ message: 'Offline' })
     await expect(
       scene((s) => {
-        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+        s.loaded('agenda', cached)
           .childEmit(AgendaTabsKit, selected('Later'))
-          .loaded('agenda', { agenda: later, refreshing: true, problem: null })
+          .loaded('agenda', cached, { waiting: true })
           .expect(tab('Later'))
           .toHaveAttribute('aria-selected', 'true')
           .expect(Locator.text('File taxes'))
           .toExist()
-          .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
+          .expect(Locator.text('Updated 08:00, checking for changes…'))
+          .toExist()
+          .loadFailed('agenda', offline)
           .expect(tab('Later'))
+          .toHaveAttribute('aria-selected', 'true')
+          .expect(Locator.text('File taxes'))
+          .toExist()
+          .expect(HtmlLocator.role('alert'))
+          .toHaveText('Could not refresh: Offline')
+          .loadFailed('agenda', offline, { waiting: true })
+          .expect(Locator.text('File taxes'))
+          .toExist()
+          .expect(Locator.text('Updated 08:00, checking for changes…'))
+          .toExist()
+          .loaded('agenda', { agenda, refreshing: false, problem: null })
+          .expect(HtmlLocator.role('alert'))
           .toBeAbsent()
-          .loaded('agenda', { agenda: later, refreshing: false, problem: null })
+          .expect(Locator.text('File taxes'))
+          .toBeAbsent()
           .expect(tab('Later'))
           .toHaveAttribute('aria-selected', 'true')
           .expect(Locator.text('Thu, Dec 17'))

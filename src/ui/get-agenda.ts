@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
 import { Effect, Schema } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
-import { Query } from 'effect/ui'
+import { Query, QueryPersistence } from 'effect/ui'
 
 import { Latest } from '#agenda.ts'
 
@@ -18,6 +18,7 @@ export class GetAgenda extends Query.Service<GetAgenda>()(
   {
     success: Latest,
     error: AgendaUnavailable,
+    persist: true,
     staleTime: '1 minute',
     // Ask again soon while the server reads a newer plan, else once a minute.
     refetchInterval: (result) =>
@@ -28,6 +29,11 @@ export class GetAgenda extends Query.Service<GetAgenda>()(
     server: false,
   }
 ) {
+  static readonly persistence = QueryPersistence.layerKvs({
+    prefix: 'task-river',
+    maxAge: '1 day',
+  })
+
   static readonly layer = this.toLayer(
     Effect.gen(function* getAgenda() {
       const client = yield* HttpClient.HttpClient

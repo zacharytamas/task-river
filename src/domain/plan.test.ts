@@ -156,12 +156,12 @@ describe('evening-only work', () => {
     const result = run({
       now: at('2026-12-14T12:00'),
       evening: new Set([id('e')]),
-      busy: [span('2026-12-14T18:00', '2026-12-14T22:40')],
+      busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
       actions: [action('e', { minutes: 30 })],
     })
     expect(show(result.get(id('e')))).toStrictEqual({
       _tag: 'Scheduled',
-      block: '2026-12-15T18:00–18:30',
+      block: '2026-12-15T17:00–17:30',
     })
   })
 
@@ -175,7 +175,19 @@ describe('evening-only work', () => {
     })
     expect(show(result.get(id('e')))).toStrictEqual({
       _tag: 'Scheduled',
-      block: '2026-12-14T18:00–18:05',
+      block: '2026-12-14T17:00–17:05',
+    })
+  })
+
+  it('fits a six-hour task exactly into a weekend evening', () => {
+    const result = run({
+      now: at('2026-12-19T12:00'),
+      evening: new Set([id('e')]),
+      actions: [action('e', { minutes: 6 * 60 })],
+    })
+    expect(show(result.get(id('e')))).toStrictEqual({
+      _tag: 'Scheduled',
+      block: '2026-12-19T17:00–23:00',
     })
   })
 
@@ -183,7 +195,7 @@ describe('evening-only work', () => {
     const result = run({
       now: MONDAY_8AM,
       evening: new Set([id('e')]),
-      actions: [action('e', { minutes: 6 * 60 })],
+      actions: [action('e', { minutes: 6 * 60 + 1 })],
     })
     expect(result.get(id('e'))).toStrictEqual({
       _tag: 'Unplaceable',
@@ -336,6 +348,39 @@ describe('deadlines', () => {
       block: '2026-12-14T08:00–08:30',
     })
   })
+
+  it.each([
+    ['17:00', '17:00–17:10', '17:10–17:15'],
+    ['18:10', '18:00–18:10', '17:00–17:05'],
+  ])(
+    'minimizes lateness but keeps on-time evening bookings (due %s)',
+    (due, feed, clean) => {
+      const result = run({
+        now: MONDAY_8AM,
+        evening: new Set([id('clean'), id('feed')]),
+        actions: [
+          action('clean', { minutes: 5 }),
+          action('feed', {
+            minutes: 10,
+            effectiveDeferDate: Option.some(at('2026-12-14T16:45')),
+            effectiveDueDate: Option.some(at(`2026-12-14T${due}`)),
+          }),
+        ],
+        savedBlocks: new Map([
+          [id('clean'), span('2026-12-14T17:00', '2026-12-14T17:05')],
+          [id('feed'), span('2026-12-14T18:00', '2026-12-14T18:10')],
+        ]),
+      })
+      expect(show(result.get(id('feed')))).toStrictEqual({
+        _tag: 'Scheduled',
+        block: `2026-12-14T${feed}`,
+      })
+      expect(show(result.get(id('clean')))).toStrictEqual({
+        _tag: 'Scheduled',
+        block: `2026-12-14T${clean}`,
+      })
+    }
+  )
 })
 
 describe('changing the plan', () => {

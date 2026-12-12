@@ -27,14 +27,9 @@ export const WeekHeader = <M>(
           .class('text-right text-[13px] text-muted tabular-nums')
           .children(freshness)
       ),
-    h.div
+    h.p
       .class('mt-3 border-l-3 pl-3 text-sm', signalColors[agenda.signal])
-      .children(
-        h.p.class('m-0').children(agenda.headline),
-        h.p
-          .class('mt-1 mb-0 text-[13px] text-muted')
-          .children('Calendar space is not a promise of productive capacity.')
-      ),
+      .children(agenda.headline),
     problem === null
       ? null
       : h.p.attr('role', 'alert').children(`Could not refresh: ${problem}`)
