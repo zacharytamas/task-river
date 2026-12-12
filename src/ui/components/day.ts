@@ -14,7 +14,7 @@ export const Day = (
   h: Html.H<typeof AppMessage.Type>,
   day: LocalDate,
   items: readonly (AgendaEvent | AgendaBlock | Interval)[],
-  planTime: number,
+  revision: string,
   pending: ActionId | null
 ) =>
   h.section.key(day).children(
@@ -27,7 +27,7 @@ export const Day = (
               return FreeTime(h, item)
             }
             return 'placement' in item
-              ? TaskItem(h, item, planTime, pending)
+              ? TaskItem(h, item, revision, pending)
               : EventItem(h, item)
           })
         )

@@ -19,6 +19,7 @@ const latest: Latest = {
     events: [],
     blocks: [],
   },
+  revision: 'one',
   refreshing: true,
   problem: null,
 }
@@ -63,10 +64,10 @@ const post = (body: string, type = 'application/json', site = 'same-origin') =>
   })
 
 describe('the completion API', () => {
-  const input = { id: 'bank', planTime: 123 }
+  const input = { id: 'bank', revision: 'one' }
   const body = JSON.stringify(input)
 
-  it('forwards one decoded task and the displayed plan time', async () => {
+  it('forwards one decoded task and the displayed revision', async () => {
     const complete = vi.fn<LatestAgenda['Service']['complete']>(
       () => Effect.void
     )
@@ -94,6 +95,7 @@ describe('the completion API', () => {
   it.each([
     [post(body, 'text/plain'), 403],
     [post(body, 'application/json', 'cross-site'), 403],
+    [post('{"id":"bank","planTime":123}'), 400],
     [post('{'), 400],
     [post('{"id":12}'), 400],
   ] as const)(
