@@ -6,7 +6,8 @@ import { Html, HtmlHead } from 'effect/ui/html'
 
 import { ActionId } from '#domain/omnifocus.ts'
 import { AppRoute } from '#routes.ts'
-import { CompleteTask, TaskMessage } from '#ui/complete-task.ts'
+import { AgendaTab, AppMessage } from '#ui/app-message.ts'
+import { CompleteTask } from '#ui/complete-task.ts'
 import { Week } from '#ui/components/week.ts'
 import { GetAgenda } from '#ui/get-agenda.ts'
 
@@ -17,13 +18,19 @@ export const AppNoDeps = Html.component({
     route: AppRoute,
     pending: Schema.NullOr(ActionId),
     problem: Schema.NullOr(Schema.String),
+    tab: AgendaTab,
   }),
-  message: TaskMessage,
+  message: AppMessage,
   queries: {
     agenda: { query: GetAgenda, args: () => ({}) },
   },
 }).make({
-  init: ($) => ({ route: $.props.route, pending: null, problem: null }),
+  init: ($) => ({
+    route: $.props.route,
+    pending: null,
+    problem: null,
+    tab: 'Today' as const,
+  }),
   update: {
     ClickedComplete: ($, { id, planTime }) =>
       $.model.pending === null
@@ -33,9 +40,10 @@ export const AppNoDeps = Html.component({
         : $.model,
     FinishedCompletion: ($, { problem }) =>
       $.evolve({ pending: null, problem }),
+    SelectedAgendaTab: ($, { tab }) => $.evolve({ tab }),
   },
   head: () => [Head.title('Task River'), HtmlHead.lang('en')],
-  view: (h, { route, pending, problem }) =>
+  view: (h, { route, pending, problem, tab }) =>
     AppRoute.match(route, {
       Week: () =>
         h.div(
@@ -49,7 +57,7 @@ export const AppNoDeps = Html.component({
                   onSome: (e) => e.message,
                 })
               ),
-            onSuccess: ({ value }) => Week(h, value, pending),
+            onSuccess: ({ value }) => Week(h, value, pending, tab),
           })
         ),
       NotFound: () => h.p('Page not found.'),

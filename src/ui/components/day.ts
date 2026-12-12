@@ -5,13 +5,13 @@ import type { AgendaBlock, AgendaEvent } from '#agenda.ts'
 import type { ActionId } from '#domain/omnifocus.ts'
 import type { Interval, LocalDate } from '#domain/time.ts'
 import { dateOf } from '#report.ts'
-import type { TaskMessage } from '#ui/complete-task.ts'
+import type { AppMessage } from '#ui/app-message.ts'
 import { EventItem } from '#ui/components/event-item.ts'
 import { FreeTime } from '#ui/components/free-time.ts'
 import { TaskItem } from '#ui/components/task-item.ts'
 
 export const Day = (
-  h: Html.H<typeof TaskMessage.Type>,
+  h: Html.H<typeof AppMessage.Type>,
   day: LocalDate,
   items: readonly (AgendaEvent | AgendaBlock | Interval)[],
   planTime: number,
