@@ -57,11 +57,11 @@
 
   .agenda-row {
     @apply grid items-center gap-x-2 rounded-[14px] border px-3 sm:gap-x-4 sm:px-4;
-    grid-template-columns: 2.25rem 3.5rem minmax(0, 1fr);
+    grid-template-columns: 2.25rem 3.75rem minmax(0, 1fr);
   }
 
   .agenda-time {
-    @apply justify-self-start rounded-md px-2 text-[13px]/5 font-semibold;
+    @apply justify-self-start rounded-md px-2 text-[0.8125rem]/5 font-semibold;
   }
 
   .task-row {
