@@ -8,6 +8,9 @@ export class TaskReadError extends Data.TaggedError('TaskReadError')<{
   message: string
   cause?: unknown
 }> {}
+export class CompletionApprovalRequired extends Data.TaggedError(
+  'CompletionApprovalRequired'
+) {}
 export class CompletionUnconfirmed extends Data.TaggedError(
   'CompletionUnconfirmed'
 )<{ cause?: unknown }> {}
@@ -37,7 +40,10 @@ export class TaskCompletion extends Context.Service<
     ) => { label: string; href: string } | undefined
     readonly complete: (
       target: TaskOccurrence
-    ) => Effect.Effect<void, UnverifiedOccurrence | CompletionUnconfirmed>
+    ) => Effect.Effect<
+      void,
+      UnverifiedOccurrence | CompletionApprovalRequired | CompletionUnconfirmed
+    >
   }
 >()('task-river/TaskCompletion') {}
 

@@ -1,7 +1,10 @@
 // Executor speaks MCP, and Effect's MCP client and fetch layer are still marked experimental and unstable.
 // @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
+import { isDeepStrictEqual } from 'node:util'
+
 import { Config, Context, Effect, Layer, Redacted, Schema } from 'effect'
 import { McpClient, McpProtocol } from 'effect/ai'
+import type { McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 
 export class ExecutorError extends Schema.TaggedError<ExecutorError>()(
@@ -13,7 +16,7 @@ export class ExecutorError extends Schema.TaggedError<ExecutorError>()(
       'EXECUTOR_URL must be a loopback address',
       'Executor offers no execute tool',
       'Executor call failed',
-      'Executor did not complete the script',
+      'Executor requires approval',
       'Unexpected Executor result',
     ]),
     cause: Schema.optional(Schema.Defect()),
@@ -25,11 +28,46 @@ export const executorReadMessage = (cause: unknown) =>
     ? cause.message
     : 'Could not connect to Executor. Check that it is running and verify EXECUTOR_URL.'
 
-/** Executor's `execute` tool reports how the script ended next to its return value. */
-const Execution = Schema.Struct({
-  status: Schema.String,
-  result: Schema.Unknown,
-})
+// Executor pauses before the Swiss command runs. There is no result to decode yet.
+const Execution = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal('completed'),
+    result: Schema.Unknown,
+  }),
+  Schema.Struct({
+    status: Schema.Literal('waiting_for_interaction'),
+    executionId: Schema.NonEmptyString,
+    interaction: Schema.Unknown,
+  }),
+])
+
+interface ApprovedCall {
+  readonly address: string
+  readonly args: Readonly<Record<string, string>>
+}
+
+// The user already chose this operation. A prompt asking for any additional
+// input or different arguments requires another decision.
+const matchesApproval = (interaction: unknown, approved: ApprovedCall) => {
+  if (
+    !Schema.is(
+      Schema.Struct({ message: Schema.String, instructions: Schema.String })
+    )(interaction)
+  ) {
+    return false
+  }
+  const {
+    message: _message,
+    instructions: _instructions,
+    ...form
+  } = interaction
+  return isDeepStrictEqual(form, {
+    kind: 'form',
+    address: approved.address,
+    args: approved.args,
+    requestedSchema: { type: 'object', properties: {} },
+  })
+}
 
 /**
  * Prepended to every script. A failed or errored tool call throws, so a
@@ -86,7 +124,8 @@ export class Executor extends Context.Service<
     /** Runs `script` in Executor and decodes what it returns. */
     readonly run: <A>(
       script: string,
-      schema: Schema.Decoder<A>
+      schema: Schema.Decoder<A>,
+      approved?: ApprovedCall
     ) => Effect.Effect<A, ExecutorError>
   }
 >()('task-river/services/Executor') {
@@ -101,26 +140,38 @@ export class Executor extends Context.Service<
           message: 'Executor offers no execute tool',
         })
       }
-      const run = Effect.fn('Executor.run')(function* run<A>(
-        script: string,
-        schema: Schema.Decoder<A>
-      ) {
-        const execution = yield* client
-          .callTool({
-            tool,
-            arguments: { code: PRELUDE + script },
-            schema: Execution,
-          })
+      const resume = tools.find((t) => t.name === 'resume')
+      const call = (descriptor: McpSchema.Tool, args: Record<string, string>) =>
+        client
+          .callTool({ tool: descriptor, arguments: args, schema: Execution })
           .pipe(
             Effect.mapError(
               (cause) =>
                 new ExecutorError({ message: 'Executor call failed', cause })
             )
           )
-        if (execution.status !== 'completed') {
+      const run = Effect.fn('Executor.run')(function* run<A>(
+        script: string,
+        schema: Schema.Decoder<A>,
+        approved?: ApprovedCall
+      ) {
+        let execution = yield* call(tool, { code: PRELUDE + script })
+        if (
+          execution.status === 'waiting_for_interaction' &&
+          resume &&
+          approved &&
+          matchesApproval(execution.interaction, approved)
+        ) {
+          // Resume this execution exactly once. Never rerun the script or persist the approval.
+          execution = yield* call(resume, {
+            executionId: execution.executionId,
+            action: 'accept',
+            content: '{}',
+          })
+        }
+        if (execution.status === 'waiting_for_interaction') {
           return yield* new ExecutorError({
-            message: 'Executor did not complete the script',
-            cause: execution.status,
+            message: 'Executor requires approval',
           })
         }
         return yield* Schema.decodeUnknownEffect(schema)(execution.result).pipe(

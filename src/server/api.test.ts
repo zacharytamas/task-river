@@ -8,7 +8,11 @@ import { Latest } from '#agenda.ts'
 import { MONDAY_8AM } from '#domain/fixtures.ts'
 import { Api } from '#server/api.ts'
 import { LatestAgenda, RefreshFailed, StaleTask } from '#server/latest.ts'
-import { CompletionUnconfirmed, UnverifiedOccurrence } from '#services/tasks.ts'
+import {
+  CompletionApprovalRequired,
+  CompletionUnconfirmed,
+  UnverifiedOccurrence,
+} from '#services/tasks.ts'
 
 const latest: Latest = {
   agenda: {
@@ -79,6 +83,7 @@ describe('the completion API', () => {
   it.each([
     [new StaleTask(), 409],
     [new UnverifiedOccurrence(), 422],
+    [new CompletionApprovalRequired(), 428],
     [new CompletionUnconfirmed({ cause: 'private error' }), 502],
   ] as const)(
     'reports failures without exposing upstream details (%#)',

@@ -2,12 +2,17 @@ import { Effect, Layer, Option, Schema } from 'effect'
 
 import { ActionId } from '#domain/task.ts'
 import type { Action, Proof, TaskOccurrence } from '#domain/task.ts'
-import { Executor, executorReadMessage } from '#services/executor.ts'
+import {
+  Executor,
+  ExecutorError,
+  executorReadMessage,
+} from '#services/executor.ts'
 import { Snapshot } from '#services/swiss.ts'
 import type { Action as SwissTask } from '#services/swiss.ts'
 import {
   TaskSource,
   TaskReadError,
+  CompletionApprovalRequired,
   CompletionUnconfirmed,
   UnverifiedOccurrence,
   paired,
@@ -164,7 +169,8 @@ const complete = Effect.fn('OmniFocus.complete')(function* complete({
       Schema.Struct({
         id: Schema.Literal(id),
         outcome: Schema.Literals(['completed', 'changed']),
-      })
+      }),
+      { address, args: input }
     )
     if (receipt.outcome === 'changed') {
       return yield* new UnverifiedOccurrence()
@@ -233,11 +239,17 @@ export const omniFocus = (
         }
         return complete(target).pipe(
           Effect.provide(executor),
-          Effect.mapError((cause) =>
-            cause instanceof UnverifiedOccurrence
+          Effect.mapError((cause) => {
+            if (
+              cause instanceof ExecutorError &&
+              cause.message === 'Executor requires approval'
+            ) {
+              return new CompletionApprovalRequired()
+            }
+            return cause instanceof UnverifiedOccurrence
               ? cause
               : new CompletionUnconfirmed({ cause })
-          )
+          })
         )
       },
     }),

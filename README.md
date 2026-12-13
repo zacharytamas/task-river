@@ -16,6 +16,8 @@ Tap the circle on a task row to mark it done in OmniFocus. Anyone who can reach 
 
 One-tap completion for repeating tasks and steps in repeating routines requires a Swiss build that provides `completionToken` in `omnifocus_schedule_snapshot` and the `omnifocus_complete_scheduled_task` command. Refresh the agenda after updating Swiss and restarting Executor. Task River keeps the token on the server. Unrelated agenda refreshes leave the button valid while the task and token stay the same.
 
+The tap approves that one guarded command. If Executor pauses for approval, Task River resumes the same execution once, only for a matching tool, task ID and completion token with no extra input. It never saves permission or retries the command. Other prompts stay paused and the page reports the approval requirement.
+
 Swiss compares the action and its ancestors with the saved state immediately before completion. Changes on another device must reach this Mac before Swiss can detect them. Identical restored states can look the same. If a task changes or a response is lost, Task River requests a fresh plan and never retries the write automatically. Check OmniFocus before repeating an unconfirmed action.
 
 An external-link icon opens the current task in OmniFocus when the plan lacks usable evidence, including an active block whose token changed. Check the occurrence before completing it there. Older Swiss versions support the original ID check for ordinary tasks and cannot check repeating ancestors.
