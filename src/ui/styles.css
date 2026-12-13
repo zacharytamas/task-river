@@ -1,6 +1,8 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/noto-sans/wght.css';
 
 @theme {
+  --font-sans: 'Noto Sans Variable', system-ui, sans-serif;
   --color-background: light-dark(#f8f7f2, #191c20);
   --color-foreground: light-dark(#271f1a, #f5f1e9);
   --color-muted: light-dark(#62605c, #bcbab6);
@@ -26,9 +28,8 @@
 
   body {
     @apply bg-background text-foreground;
-    font:
-      15px/1.4 system-ui,
-      sans-serif;
+    font-size: 0.9375rem;
+    line-height: 1.4;
     padding: 1rem 1rem calc(2rem + env(safe-area-inset-bottom));
   }
 
@@ -52,5 +53,15 @@
     background-position: center;
     background-repeat: no-repeat;
     background-size: 68%;
+  }
+
+  .task-time {
+    background: light-dark(#dcecf1, #254554);
+    color: light-dark(#24526b, #bce5f7);
+  }
+
+  .active-time {
+    background: light-dark(#ffedc9, #513c19);
+    color: light-dark(#835116, #ffda92);
   }
 }

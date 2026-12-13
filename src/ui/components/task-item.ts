@@ -14,12 +14,7 @@ export const TaskItem = (
   revision: string,
   pending: ActionId | null
 ) => {
-  const row = AgendaRow(h, task)
-    .key(`block:${task.id}`)
-    .class(
-      'border-b border-muted/25',
-      task.placement === 'Active' && 'font-semibold'
-    )
+  const row = AgendaRow(h, task).key(`block:${task.id}`)
   if (task.external) {
     const { href, label } = task.external
     return row.children(
@@ -37,7 +32,7 @@ export const TaskItem = (
   return row.children(
     h.button
       .class(
-        'group -my-1 -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted',
+        'group order-first -my-1 -ml-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted',
         'enabled:hover:text-task focus-visible:text-task disabled:cursor-wait'
       )
       .attr('type', 'button')
@@ -59,7 +54,7 @@ export const TaskItem = (
             )
           : h.span
               .class(
-                'grid size-5 place-items-center rounded-full border-[1.5px] group-disabled:opacity-40'
+                'grid size-5 place-items-center rounded-full border-2 border-current/80 group-disabled:opacity-40'
               )
               .children(
                 Icon(h, mdiCheck).class(
