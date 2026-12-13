@@ -8,9 +8,6 @@ import { AgendaTab, AppMessage } from '#ui/app-message.ts'
 export const AgendaTabsKit = makeTabs({ value: AgendaTab })
 const tabs = AgendaTab.literals.map((value) => ({ value }))
 
-const focusRing =
-  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-task'
-
 export const AgendaTabs = (
   h: Html.H<typeof AppMessage.Type>,
   selected: AgendaTab,
@@ -26,7 +23,9 @@ export const AgendaTabs = (
         parts
           .list(
             h.div
-              .class('grid grid-cols-3 border-b border-muted/25')
+              .class(
+                'grid grid-cols-3 rounded-full border border-line bg-track p-0.5'
+              )
               .attr('aria-label', 'Agenda days')
           )
           .children(
@@ -34,9 +33,8 @@ export const AgendaTabs = (
               parts
                 .tab({
                   element: h.button.class(
-                    'min-h-11 cursor-pointer border-b-2 border-transparent text-muted',
-                    'hover:text-foreground data-active:border-task data-active:font-bold data-active:text-foreground',
-                    focusRing
+                    'min-h-11 cursor-pointer rounded-full font-medium text-muted hover:text-foreground',
+                    'data-active:bg-selected data-active:font-semibold data-active:text-paper data-active:shadow-sm'
                   ),
                   value,
                 })
@@ -44,7 +42,7 @@ export const AgendaTabs = (
             )
           ),
         parts
-          .panel({ element: h.div.class(focusRing), value: selected })
+          .panel({ element: h.div.class('rounded-xl'), value: selected })
           ?.children(panel)
       ),
   })

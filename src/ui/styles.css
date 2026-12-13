@@ -1,56 +1,56 @@
 @import 'tailwindcss';
 
-@theme inline {
-  --color-background: var(--bg);
-  --color-foreground: var(--fg);
-  --color-muted: var(--muted);
-  --color-room: var(--room);
-  --color-tight: var(--tight);
-  --color-slipping: var(--slipping);
-  --color-event: var(--event);
-  --color-task: var(--block);
-}
-
-:root {
-  color-scheme: light dark;
-  --room: #2f7d4f;
-  --tight: #a86b00;
-  --slipping: #b3261e;
-  --event: #edeafa;
-  --block: #2563eb;
-  --bg: #ffffff;
-  --fg: #1f2328;
-  --muted: #6b7280;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --room: #5bbf86;
-    --tight: #e0a43a;
-    --slipping: #f2766d;
-    --event: #2c2941;
-    --block: #6ea8fe;
-    --bg: #111418;
-    --fg: #e6e8eb;
-    --muted: #9ca3af;
-  }
+@theme {
+  --color-background: light-dark(#f8f7f2, #191c20);
+  --color-foreground: light-dark(#271f1a, #f5f1e9);
+  --color-muted: light-dark(#62605c, #bcbab6);
+  --color-paper: light-dark(#fff, #262a30);
+  --color-line: light-dark(#dcdad4, #42474e);
+  --color-track: light-dark(#f1f0e9, #202329);
+  --color-selected: light-dark(#354359, #c3d7ef);
+  --color-task: light-dark(#2b667c, #99d4ea);
+  --color-calendar: light-dark(#c45d48, #f89a83);
+  --color-event: light-dark(#ebe9f7, #323047);
+  --color-fixed: light-dark(#534983, #d5ccff);
+  --color-room: light-dark(#e4f1e8, #1f3833);
+  --color-tight: light-dark(#fff0d2, #44351e);
+  --color-slipping: light-dark(#fce8df, #432c29);
+  --color-break: light-dark(#edf3f5, #1c3039);
+  --shadow-paper: 0 2px 4px rgb(47 35 17 / 5%), 0 6px 14px rgb(47 35 17 / 3%);
 }
 
 @layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
   body {
-    padding: 16px;
-    background: var(--bg);
-    color: var(--fg);
+    @apply bg-background text-foreground;
     font:
       15px/1.4 system-ui,
       sans-serif;
+    padding: 1rem 1rem calc(2rem + env(safe-area-inset-bottom));
   }
 
-  p {
-    margin-block: 1em;
+  #app {
+    @apply mx-auto max-w-2xl;
   }
 
-  small {
-    font-size: smaller;
+  [role='alert'] {
+    @apply border-calendar/45 bg-slipping my-3 rounded-2xl border p-3 text-sm wrap-anywhere;
+  }
+
+  :focus-visible {
+    @apply outline-task outline-2 outline-offset-2;
+  }
+}
+
+@layer components {
+  .river-mark {
+    @apply border-line bg-paper shadow-paper mx-auto mb-3 size-16 rounded-full border;
+    background-image: url('./river.svg');
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 68%;
   }
 }
