@@ -42,7 +42,7 @@ describe(report, () => {
     const lines = run({
       now: at('2026-12-14T12:00'),
       evening: new Set([id('Read')]),
-      busy: [span('2026-12-14T18:00', '2026-12-14T22:40')],
+      busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
       actions: [
         action('Read', {
           minutes: 30,
@@ -54,7 +54,7 @@ describe(report, () => {
       'no additional deadlines would be missed'
     )
     expect(lines[0]).toBe(
-      'SLIPPING: 1 upcoming deadline missed. "Read": due Mon 23:00, planned to finish Tue 18:30.'
+      'SLIPPING: 1 upcoming deadline missed. "Read": due Mon 23:00, planned to finish Tue 17:30.'
     )
   })
 

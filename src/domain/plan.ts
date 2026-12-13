@@ -16,7 +16,7 @@ export const DEFAULT_MINUTES = 5
 /** Where any block may go on `day`. */
 export const dayWindow = (day: LocalDate) => window(day, '06:00', '23:00')
 /** Where an evening-only block may go on `day`. */
-export const eveningWindow = (day: LocalDate) => window(day, '18:00', '23:00')
+export const eveningWindow = (day: LocalDate) => window(day, '17:00', '23:00')
 /** The local days the plan covers, starting today. */
 export const planningDays = (now: DateTime.Utc) => {
   const today = localDate(now)
@@ -304,32 +304,26 @@ const chooseSlot = (
     // Overdue: the earliest legal time, moving flexible work aside.
     return earliest(floor, p.length(a), windows, s.occupied)
   }
-  const onTime = (b: Span | undefined) => b !== undefined && b.end <= due
   const own = p.saved.get(a.id)
-  const ownStands =
+  if (
     own !== undefined &&
+    own.end <= due &&
     own.start >= floor &&
     !s.occupied.some((o) => overlaps(o, own))
-  if (ownStands && onTime(own)) {
+  ) {
     return own
   }
   const others = [...p.held]
     .filter(([id]) => id !== a.id && !s.result.has(id))
     .map(([, b]) => b)
-  const polite = earliest(floor, p.length(a), windows, [
+  const withReservations = earliest(floor, p.length(a), windows, [
     ...s.occupied,
     ...others,
   ])
-  if (due === Infinity || onTime(polite)) {
-    return polite
+  if (due === Infinity || (withReservations && withReservations.end <= due)) {
+    return withReservations
   }
-  const pushy = earliest(floor, p.length(a), windows, s.occupied)
-  if (ownStands && !onTime(pushy)) {
-    return own
-  }
-  const pushyIsEarlier =
-    pushy !== undefined && (!polite || pushy.end < polite.end)
-  return pushyIsEarlier ? pushy : polite
+  return earliest(floor, p.length(a), windows, s.occupied)
 }
 
 const placementFor = (p: Prioritized, s: State, a: Action): Placement => {

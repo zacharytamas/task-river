@@ -50,14 +50,33 @@ export const AppNoDeps = Html.component({
           problem === null ? null : h.p.attr('role', 'alert').children(problem),
           AsyncResult.match(h.queries.agenda, {
             onInitial: () => h.p('Reading OmniFocus and Fastmail…'),
-            onFailure: (failure) =>
-              h.p.attr('role', 'alert').children(
-                Option.match(AsyncResult.error(failure), {
-                  onNone: () => 'The plan could not be read.',
-                  onSome: (e) => e.message,
-                })
+            onFailure: (failure) => {
+              const message = Option.match(AsyncResult.error(failure), {
+                onNone: () => 'The plan could not be read.',
+                onSome: (e) => e.message,
+              })
+              return Option.match(failure.previousSuccess, {
+                onNone: () => h.p.attr('role', 'alert').children(message),
+                onSome: ({ value }) =>
+                  Week(
+                    h,
+                    {
+                      agenda: value.agenda,
+                      refreshing: failure.waiting,
+                      problem: message,
+                    },
+                    pending,
+                    tab
+                  ),
+              })
+            },
+            onSuccess: ({ value, waiting }) =>
+              Week(
+                h,
+                { ...value, refreshing: waiting || value.refreshing },
+                pending,
+                tab
               ),
-            onSuccess: ({ value }) => Week(h, value, pending, tab),
           })
         ),
       NotFound: () => h.p('Page not found.'),
