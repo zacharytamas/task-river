@@ -222,7 +222,11 @@ export const assess = (
     noSlotReasons.some((n) => n.evening === (kind === 'evening'))
   )
 
-  const scenarioPlan = plan({ ...input, defaultMinutes: SCENARIO_MINUTES })
+  const scenarioPlan = input.actions.some(
+    (a) => a.estimatedMinutes._tag === 'Missing'
+  )
+    ? plan({ ...input, defaultMinutes: SCENARIO_MINUTES })
+    : base
   const missed = new Set(misses.map((m) => m.id))
   const scenario = {
     defaultMinutes: SCENARIO_MINUTES,

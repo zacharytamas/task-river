@@ -258,6 +258,38 @@ describe('deadlines', () => {
     expect(result.get(id('held'))).toMatchObject({ reason: { _tag: 'OnHold' } })
   })
 
+  it.each([5, 10])(
+    'inherits an unreadable task’s deadline without subtracting the %i-minute default',
+    (defaultMinutes) => {
+      const result = run({
+        now: at('2026-12-14T21:30'),
+        defaultMinutes,
+        actions: [
+          action('earlier', {
+            minutes: 60,
+            effectiveDueDate: Option.some(at('2026-12-14T20:50')),
+          }),
+          action('unrelated', { minutes: 60 }),
+          action('prep', { minutes: 60 }),
+          action('submit', {
+            estimatedMinutes: { _tag: 'Unreadable' },
+            predecessorIds: [id('prep')],
+            effectiveDueDate: Option.some(at('2026-12-14T20:55')),
+          }),
+        ],
+      })
+      expect(show(result.get(id('earlier')))).toMatchObject({
+        block: '2026-12-14T21:30–22:30',
+      })
+      expect(show(result.get(id('prep')))).toMatchObject({
+        block: '2026-12-15T06:00–07:00',
+      })
+      expect(result.get(id('submit'))).toMatchObject({
+        reason: { _tag: 'UnreadableEstimate' },
+      })
+    }
+  )
+
   it('inherits an active task’s deadline without moving the active block', () => {
     const block = span('2026-12-14T07:55', '2026-12-14T08:05')
     const result = run({
