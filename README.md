@@ -36,7 +36,8 @@ Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`.
 - Blocks avoid timed events on every calendar. All-day events never block time.
 - A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.
 - Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first.
-- The planner keeps future bookings for today and tomorrow when they still fit and meet deadlines. If a deadline is impossible to meet, it moves flexible bookings aside for the earliest legal finish. It plans the remaining five days fresh each time.
+- The planner keeps eligible bookings for today and tomorrow and plans the remaining five days fresh each time.
+- If the first plan misses an upcoming deadline, the planner tries up to 12 alternative schedules. It can release future bookings or move a task and its prerequisites earlier in the queue. Active blocks stay fixed and overdue work keeps priority. It prefers fewer missed deadlines, then fewer deadlines without a known finish, less total lateness, and finally fewer moved bookings. A tie preserves the original plan. SLIPPING describes the selected schedule. The search cannot prove that every alternative would miss a deadline.
 
 The signal is SLIPPING when the plan misses an upcoming deadline. It is TIGHT when a window with work in it has under 30 usable minutes left, when a task finds no opening, or when giving unestimated tasks ten minutes would miss a deadline or push scheduled work to another day. Otherwise it is ROOM. Work already past due is listed apart and does not change the signal.
 
