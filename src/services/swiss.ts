@@ -1,26 +1,8 @@
 import { Schema, SchemaGetter } from 'effect'
 
-export const ActionId = Schema.String.pipe(Schema.brand('ActionId'))
-export type ActionId = typeof ActionId.Type
-
-// Older saved plans lack the defer date used to check repeating occurrences.
-export const TaskOccurrence = Schema.Struct({
-  id: ActionId,
-  title: Schema.String,
-  effectiveDeferDate: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
-})
-export type TaskOccurrence = typeof TaskOccurrence.Type
+import { ActionId, Estimate } from '#domain/task.ts'
 
 const Instant = Schema.OptionFromNullOr(Schema.DateTimeUtcFromString)
-
-/** Missing gets the default duration. Unreadable keeps only that one task off the calendar. */
-export const Estimate = Schema.TaggedUnion({
-  Explicit: { minutes: Schema.Int },
-  Missing: {},
-  Unreadable: {},
-})
-export type Estimate = typeof Estimate.Type
-
 const isMinutes = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)))
 
 const EstimateFromMinutes = Schema.Unknown.pipe(
@@ -43,6 +25,9 @@ const EstimateFromMinutes = Schema.Unknown.pipe(
 export const Action = Schema.Struct({
   id: ActionId,
   name: Schema.String,
+  repeat: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ rule: Schema.String }))
+  ),
   kind: Schema.Literals(['action', 'actionGroup']),
   estimatedMinutes: EstimateFromMinutes,
   effectiveDeferDate: Instant,
@@ -59,5 +44,6 @@ export type Action = typeof Action.Type
 
 export const Snapshot = Schema.Struct({
   tasks: Schema.Array(Action),
+  omitted: Schema.optionalKey(Schema.Literal(0)),
 })
 export type Snapshot = typeof Snapshot.Type

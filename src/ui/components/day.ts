@@ -2,7 +2,7 @@
 import type { Html } from 'effect/ui/html'
 
 import type { AgendaBlock, AgendaEvent } from '#agenda.ts'
-import type { ActionId } from '#domain/omnifocus.ts'
+import type { ActionId } from '#domain/task.ts'
 import type { Interval, LocalDate } from '#domain/time.ts'
 import { dateOf } from '#report.ts'
 import type { AppMessage } from '#ui/app-message.ts'

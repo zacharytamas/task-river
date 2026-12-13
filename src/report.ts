@@ -1,10 +1,10 @@
 import { DateTime } from 'effect'
 
-import type { Action, ActionId } from '#domain/omnifocus.ts'
 import { Reason } from '#domain/plan.ts'
 import type { Placement } from '#domain/plan.ts'
 import { SCENARIO_MINUTES } from '#domain/pressure.ts'
 import type { Miss, Pressure, WindowPressure } from '#domain/pressure.ts'
+import type { Action, ActionId } from '#domain/task.ts'
 import type { Interval } from '#domain/time.ts'
 
 export interface ReportInput {
@@ -55,7 +55,7 @@ const windowName = (w: WindowPressure) =>
 const reasonText = (reason: Reason, title: (id: ActionId) => string) =>
   Reason.match(reason, {
     OnHold: () => 'on hold',
-    BlockedUnexplained: () => 'blocked, and OmniFocus does not say why',
+    BlockedUnexplained: () => 'blocked for an unknown reason',
     UnreadableEstimate: () => 'its estimate could not be read',
     Cycle: () => 'its predecessors wait on each other',
     WaitsOn: ({ id }) => `waits on "${title(id)}"`,
@@ -179,7 +179,7 @@ export const report = (input: ReportInput): string => {
 
   return [
     headline(input, title),
-    'Fastmail and OmniFocus are read-only.',
+    'The preview only reads tasks and events.',
     ...section('Windows', windowLines(input.pressure)),
     ...section(
       'Missed deadlines',

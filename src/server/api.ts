@@ -28,7 +28,7 @@ const completeTask = (latest: LatestAgenda['Service']) =>
         Effect.succeed(HttpServerResponse.empty({ status: 409 })),
       UnverifiedOccurrence: () =>
         Effect.succeed(HttpServerResponse.empty({ status: 422 })),
-      ExecutorError: () =>
+      CompletionUnconfirmed: () =>
         Effect.succeed(HttpServerResponse.empty({ status: 502 })),
       HttpServerError: () =>
         Effect.succeed(HttpServerResponse.empty({ status: 400 })),

@@ -1,27 +1,27 @@
 import { DateTime, Effect } from 'effect'
 
-import type { ActionId, TaskOccurrence } from '#domain/omnifocus.ts'
 import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
 import { assess } from '#domain/pressure.ts'
+import type { ActionId, TaskOccurrence } from '#domain/task.ts'
 import { addDays, localDate, midnight } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
 import { Calendar } from '#services/calendar.ts'
-import { OmniFocus } from '#services/omnifocus.ts'
+import { TaskSource } from '#services/tasks.ts'
 
 /**
- * Reads OmniFocus and Fastmail, then plans and assesses the week.
+ * Reads tasks and events, then plans and assesses the week.
  * `savedBlocks` are the blocks the last plan committed to, so they hold still.
  */
 export const readPlan = Effect.fn('readPlan')(function* readPlan(
   savedBlocks: ReadonlyMap<ActionId, Interval & TaskOccurrence>
 ) {
-  const omnifocus = yield* OmniFocus
+  const source = yield* TaskSource
   const calendar = yield* Calendar
   const now = yield* DateTime.now
   const today = localDate(now)
   const [backlog, events] = yield* Effect.all(
     [
-      omnifocus.read,
+      source.read,
       calendar.read({
         start: midnight(today),
         end: midnight(addDays(today, PLANNING_DAYS)),
@@ -35,12 +35,19 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
     actions: backlog.actions,
     evening: backlog.evening,
     busy: timed.map((e) => ({ start: e.start, end: e.end })),
-    savedBlocks,
+    savedBlocks: new Map(
+      [...savedBlocks].filter(([id, block]) => {
+        const previous = block.proof?.occurrence
+        const current = backlog.proofs.get(id)?.occurrence
+        return !previous || !current || previous === current
+      })
+    ),
     defaultMinutes: DEFAULT_MINUTES,
   }
   const placements = plan(input)
   return {
     input,
+    proofs: backlog.proofs,
     events: timed,
     placements,
     pressure: assess(input, placements),

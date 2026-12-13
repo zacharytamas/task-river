@@ -247,7 +247,7 @@ describe('deadlines', () => {
         action('held', {
           minutes: 30,
           predecessorIds: [id('prep')],
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
           effectiveDueDate: Option.some(at('2026-12-14T09:00')),
         }),
       ],
@@ -457,11 +457,11 @@ describe('work that cannot be placed', () => {
       now: MONDAY_8AM,
       actions: [
         action('held', {
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
         }),
         action('after-held', { predecessorIds: [id('held')] }),
         action('mystery', {
-          availability: { blocked: true, reasons: ['unknown'] },
+          hold: 'BlockedUnexplained',
         }),
         action('garbled', { estimatedMinutes: { _tag: 'Unreadable' } }),
         action('self', { predecessorIds: [id('self')] }),
@@ -490,7 +490,7 @@ describe('work that cannot be placed', () => {
   it('accounts for every action', () => {
     const actions = [
       action('a'),
-      action('b', { availability: { blocked: true, reasons: ['onHold'] } }),
+      action('b', { hold: 'OnHold' }),
       action('c', { effectiveDeferDate: Option.some(at('2027-06-01T09:00')) }),
     ]
     expect(run({ now: MONDAY_8AM, actions }).size).toBe(actions.length)
@@ -564,7 +564,7 @@ describe('saved reservations', () => {
           action('new', { minutes: 60 }),
           saved,
           action('held', {
-            availability: { blocked: true, reasons: ['onHold'] },
+            hold: 'OnHold',
           }),
           action('prep', { minutes: 45 }),
         ],
@@ -766,7 +766,7 @@ describe('saved reservations', () => {
           effectiveDueDate: Option.some(at('2026-12-14T09:30')),
         }),
         action('held', {
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
         }),
         action('valid', { minutes: 30 }),
         action('invalid', { minutes: 30, predecessorIds: [id('held')] }),
@@ -898,7 +898,7 @@ describe('blocked dependencies', () => {
           effectiveDeferDate: Option.some(late),
         }),
         action('held', {
-          availability: { blocked: true, reasons: ['onHold'] },
+          hold: 'OnHold',
         }),
         action('later', { predecessorIds: [id('first'), id('group')] }),
         action('last', {

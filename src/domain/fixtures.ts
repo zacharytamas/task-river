@@ -1,10 +1,10 @@
 /** Builders shared by the domain tests. */
 import { DateTime, Option } from 'effect'
 
-import { ActionId } from '#domain/omnifocus.ts'
-import type { Action } from '#domain/omnifocus.ts'
 import { DEFAULT_MINUTES } from '#domain/plan.ts'
 import type { Placement, PlanInput } from '#domain/plan.ts'
+import { ActionId } from '#domain/task.ts'
+import type { Action } from '#domain/task.ts'
 import { wallClock, zone } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
 
@@ -37,7 +37,7 @@ export const action = (
     effectiveDeferDate: Option.none(),
     effectiveDueDate: Option.none(),
     predecessorIds: [],
-    availability: { blocked: false, reasons: [] },
+    hold: null,
     ...rest,
   }
 }

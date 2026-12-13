@@ -1,7 +1,7 @@
 import { DateTime, Option, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { Snapshot } from '#domain/omnifocus.ts'
+import { Snapshot } from '#services/swiss.ts'
 
 const decode = Schema.decodeUnknownSync(Snapshot)
 

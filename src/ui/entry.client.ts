@@ -6,17 +6,17 @@ import { Router } from 'effect/ui'
 import { BrowserRouter, HtmlHydrate } from 'effect/ui/html'
 
 import { AppRoute } from '#routes.ts'
-import { App } from '#ui/app.ts'
+import { appFor } from '#ui/app.ts'
 import { GetAgenda } from '#ui/get-agenda.ts'
 
-const tabPersistence = () => {
+const tabPersistence = (scope: string) => {
   let storage: Storage
   try {
     storage = window.sessionStorage
   } catch {
     return Layer.empty
   }
-  return GetAgenda.persistence.pipe(
+  return GetAgenda.persistence(scope).pipe(
     Layer.provide(KeyValueStore.layerStorage(() => storage))
   )
 }
@@ -29,14 +29,21 @@ const element = (id: string) => {
   return found
 }
 
+const source = document.querySelector<HTMLMetaElement>(
+  'meta[name="task-source"]'
+)
+if (!source?.content || !source.dataset.label) {
+  throw new Error('Missing task source')
+}
+const scope = source.content
 HtmlHydrate.hydrate(
-  App,
+  appFor(scope, decodeURIComponent(source.dataset.label)),
   Router.props(AppRoute),
   element('app'),
   JSON.parse(element('state').textContent ?? '{}')
 ).pipe(
   Layer.provide([
-    tabPersistence(),
+    tabPersistence(scope),
     BrowserRouter.layer({ routes: AppRoute }),
     FetchHttpClient.layer,
   ]),

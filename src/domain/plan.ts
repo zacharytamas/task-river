@@ -1,8 +1,8 @@
 import { DateTime, Option, Schema } from 'effect'
 
 import { cycleIds } from '#domain/cycles.ts'
-import { ActionId } from '#domain/omnifocus.ts'
-import type { Action } from '#domain/omnifocus.ts'
+import { ActionId } from '#domain/task.ts'
+import type { Action } from '#domain/task.ts'
 import { addDays, Interval, localDate, window } from '#domain/time.ts'
 import type { LocalDate } from '#domain/time.ts'
 
@@ -10,7 +10,7 @@ import type { LocalDate } from '#domain/time.ts'
 export const STABILITY_DAYS = 2
 /** Look further ahead to spot missed deadlines. */
 export const PLANNING_DAYS = 7
-/** Minutes for an action OmniFocus has no estimate for. */
+/** Minutes for an action without an estimate. */
 export const DEFAULT_MINUTES = 5
 
 /** Where any block may go on `day`. */
@@ -115,17 +115,7 @@ const holdReason = (a: Action): Reason | undefined => {
   if (a.kind === 'action' && a.estimatedMinutes._tag === 'Unreadable') {
     return { _tag: 'UnreadableEstimate' }
   }
-  const { blocked, reasons } = a.availability
-  if (!blocked) {
-    return undefined
-  }
-  if (reasons.includes('onHold')) {
-    return { _tag: 'OnHold' }
-  }
-  const explained =
-    reasons.length > 0 &&
-    reasons.every((r) => r === 'deferred' || r === 'predecessor')
-  return explained ? undefined : { _tag: 'BlockedUnexplained' }
+  return a.hold === null ? undefined : { _tag: a.hold }
 }
 
 /** What every step reads and none changes. */
@@ -135,7 +125,6 @@ interface Planner {
   readonly now: number
   readonly stabilityEnd: number
   readonly planningEnd: number
-  readonly predecessors: (a: Action) => ActionId[]
   readonly windowsFor: (a: Action) => Span[]
   readonly length: (a: Action) => number
 }
@@ -154,12 +143,11 @@ interface State {
  */
 const deadlines = (
   actions: readonly Action[],
-  predecessors: (a: Action) => ActionId[],
   length: (a: Action) => number
 ) => {
   const successors = new Map<ActionId, Action[]>()
   for (const a of actions) {
-    for (const p of predecessors(a)) {
+    for (const p of a.predecessorIds) {
       successors.set(p, [...(successors.get(p) ?? []), a])
     }
   }
@@ -188,10 +176,6 @@ const makePlanner = (input: PlanInput): Planner => {
   const days = planningDays(input.now)
   const dayWindows = days.map((d) => span(dayWindow(d)))
   const eveningWindows = days.map((d) => span(eveningWindow(d)))
-  const ids = new Set(input.actions.map((a) => a.id))
-  // The snapshot holds only remaining actions, so an absent predecessor is finished.
-  const predecessors = (a: Action) =>
-    a.predecessorIds.filter((id) => ids.has(id))
   const length = (a: Action) => {
     if (a.kind === 'actionGroup') {
       return 0
@@ -205,7 +189,6 @@ const makePlanner = (input: PlanInput): Planner => {
     now: Math.ceil(rawNow / MINUTE) * MINUTE,
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
-    predecessors,
     windowsFor: (a) => (input.evening.has(a.id) ? eveningWindows : dayWindows),
     length,
   }
@@ -220,7 +203,7 @@ const activeConflicts = (p: Planner, a: Action, b: Span) => {
       'beforeDefer',
       Option.exists(a.effectiveDeferDate, (t) => ms(t) > b.start),
     ],
-    ['predecessorOpen', p.predecessors(a).length > 0],
+    ['predecessorOpen', a.predecessorIds.length > 0],
   ]
   return checks.filter(([, broken]) => broken).map(([c]) => c)
 }
@@ -263,7 +246,7 @@ const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
     }
     const b = span(saved)
     if (
-      !p.predecessors(a).some((id) => s.result.has(id) && !s.finish.has(id)) &&
+      !a.predecessorIds.some((id) => s.result.has(id) && !s.finish.has(id)) &&
       b.start < p.stabilityEnd &&
       b.end - b.start === p.length(a) &&
       b.start >= Math.max(p.now, release(p, a)) &&
@@ -282,7 +265,7 @@ type Prioritized = Planner & {
   readonly held: ReadonlyMap<ActionId, Span>
 }
 
-/** Earliest deadline first, then evening-only work, then OmniFocus order. */
+/** Earliest deadline first, then evening-only work, then source order. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
   const evening = (a: Action) => Number(p.input.evening.has(a.id))
@@ -329,7 +312,7 @@ const chooseSlot = (
 const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   let defer = release(p, a)
   let floor = p.now
-  for (const id of p.predecessors(a)) {
+  for (const id of a.predecessorIds) {
     const predecessor = s.result.get(id)
     if (predecessor?._tag === 'Unplaceable') {
       return { _tag: 'Unplaceable', reason: { _tag: 'WaitsOn', id } }
@@ -367,7 +350,7 @@ const place = (p: Prioritized, fixed: State, ordered: readonly Action[]) => {
   const pending = [...ordered]
   while (pending.length > 0) {
     const next = pending.findIndex((a) =>
-      p.predecessors(a).every((id) => s.result.has(id))
+      a.predecessorIds.every((id) => s.result.has(id))
     )
     const [a] = next === -1 ? [] : pending.splice(next, 1)
     if (!a) {
@@ -449,7 +432,6 @@ export const plan = (input: PlanInput): Map<ActionId, Placement> => {
     ...p,
     deadline: deadlines(
       input.actions.filter((a) => !cyclic.has(a.id)),
-      p.predecessors,
       p.length
     ),
     saved,

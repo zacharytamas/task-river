@@ -3,7 +3,7 @@ import { mdiCheck, mdiProgressHelper } from '@mdi/js'
 import type { Html } from 'effect/ui/html'
 
 import type { AgendaBlock } from '#agenda.ts'
-import type { ActionId } from '#domain/omnifocus.ts'
+import type { ActionId } from '#domain/task.ts'
 import { AppMessage } from '#ui/app-message.ts'
 import { AgendaRow } from '#ui/components/agenda-row.ts'
 import { Icon } from '#ui/components/icon.ts'
@@ -28,8 +28,8 @@ export const TaskItem = (
           'enabled:hover:text-task focus-visible:text-task disabled:cursor-wait'
         )
         .attr('type', 'button')
-        .attr('title', completing ? 'Completing…' : 'Complete in OmniFocus')
-        .attr('aria-label', `Complete ${task.title} in OmniFocus`)
+        .attr('title', completing ? 'Completing…' : 'Complete task')
+        .attr('aria-label', `Complete ${task.title}`)
         .attr('aria-busy', completing ? 'true' : 'false')
         .disabled(pending !== null)
         .on('click', AppMessage.ClickedComplete({ id: task.id, revision }))

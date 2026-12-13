@@ -7,10 +7,10 @@ import { CompleteTaskRequest } from '#agenda.ts'
 import { AppMessage } from '#ui/app-message.ts'
 import { GetAgenda } from '#ui/get-agenda.ts'
 
-const uncertain =
-  'Could not confirm completion. Check OmniFocus before trying again.'
+const uncertain = (label: string) =>
+  `Could not confirm completion. Check ${label} before trying again.`
 
-const problemFor = (status: number) => {
+const problemFor = (status: number, label: string) => {
   switch (status) {
     case 204: {
       return null
@@ -19,10 +19,10 @@ const problemFor = (status: number) => {
       return 'The plan changed. Check the updated task before completing it.'
     }
     case 422: {
-      return 'Could not verify this occurrence. Complete it in OmniFocus.'
+      return `Could not verify this occurrence. Complete it in ${label}.`
     }
     default: {
-      return uncertain
+      return uncertain(label)
     }
   }
 }
@@ -35,20 +35,23 @@ export class CompleteTask extends Command.Service<CompleteTask>()(
     invalidates: () => [GetAgenda],
   }
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* completeTask() {
-      const client = yield* HttpClient.HttpClient
-      return (request) =>
-        client
-          .post('/api/tasks/complete', { body: HttpBody.jsonUnsafe(request) })
-          .pipe(
-            Effect.match({
-              onFailure: () =>
-                AppMessage.FinishedCompletion({ problem: uncertain }),
-              onSuccess: ({ status }) =>
-                AppMessage.FinishedCompletion({ problem: problemFor(status) }),
-            })
-          )
-    })
-  )
+  static readonly layer = (label: string) =>
+    this.toLayer(
+      Effect.gen(function* completeTask() {
+        const client = yield* HttpClient.HttpClient
+        return (request) =>
+          client
+            .post('/api/tasks/complete', { body: HttpBody.jsonUnsafe(request) })
+            .pipe(
+              Effect.match({
+                onFailure: () =>
+                  AppMessage.FinishedCompletion({ problem: uncertain(label) }),
+                onSuccess: ({ status }) =>
+                  AppMessage.FinishedCompletion({
+                    problem: problemFor(status, label),
+                  }),
+              })
+            )
+      })
+    )
 }
