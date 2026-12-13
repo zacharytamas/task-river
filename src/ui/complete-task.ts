@@ -1,15 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off unstableApiUsage:off
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
 import { HttpBody, HttpClient } from 'effect/http'
-import { Command, UiSchema } from 'effect/ui'
+import { Command } from 'effect/ui'
 
 import { CompleteTaskRequest } from '#agenda.ts'
+import { AppMessage } from '#ui/app-message.ts'
 import { GetAgenda } from '#ui/get-agenda.ts'
-
-export const TaskMessage = UiSchema.TaggedEnum({
-  ClickedComplete: CompleteTaskRequest.fields,
-  FinishedCompletion: { problem: Schema.NullOr(Schema.String) },
-})
 
 const uncertain =
   'Could not confirm completion. Check OmniFocus before trying again.'
@@ -35,7 +31,7 @@ export class CompleteTask extends Command.Service<CompleteTask>()(
   'task-river/CompleteTask',
   {
     args: CompleteTaskRequest.fields,
-    success: TaskMessage,
+    success: AppMessage,
     invalidates: () => [GetAgenda],
   }
 ) {
@@ -48,9 +44,9 @@ export class CompleteTask extends Command.Service<CompleteTask>()(
           .pipe(
             Effect.match({
               onFailure: () =>
-                TaskMessage.FinishedCompletion({ problem: uncertain }),
+                AppMessage.FinishedCompletion({ problem: uncertain }),
               onSuccess: ({ status }) =>
-                TaskMessage.FinishedCompletion({ problem: problemFor(status) }),
+                AppMessage.FinishedCompletion({ problem: problemFor(status) }),
             })
           )
     })

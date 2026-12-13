@@ -10,8 +10,11 @@ import type { Agenda } from '#agenda.ts'
 import { EventId } from '#domain/calendar.ts'
 import { at, id, MONDAY_8AM, span } from '#domain/fixtures.ts'
 import { AppRoute } from '#routes.ts'
+import { AppMessage } from '#ui/app-message.ts'
+import type { AgendaTab } from '#ui/app-message.ts'
 import { AppNoDeps } from '#ui/app.ts'
-import { CompleteTask, TaskMessage } from '#ui/complete-task.ts'
+import { CompleteTask } from '#ui/complete-task.ts'
+import { AgendaTabsKit } from '#ui/components/agenda-tabs.ts'
 import { AgendaUnavailable, GetAgenda } from '#ui/get-agenda.ts'
 
 const tuesdayEvent = (title: string, start: string, end: string) => ({
@@ -48,12 +51,15 @@ const page = HtmlScene.make(AppNoDeps, { route: AppRoute.Week() })
 const completeBank = HtmlLocator.role('button', {
   name: 'Complete Call the bank in OmniFocus',
 })
+const tab = (name: AgendaTab) => HtmlLocator.role('tab', { name })
+const selected = (value: AgendaTab) =>
+  ({ _tag: 'Selected', value, activationDirection: 'none' }) as const
 // Each Scene step throws when its expectation fails, so the promise resolves only if all held.
 const scene = (run: (s: Effect.Success<typeof page>) => void) =>
   Effect.runPromise(page.pipe(Effect.map(run), Effect.scoped))
 
 describe('the week page', () => {
-  it('shows the signal, then each day with its events and blocks', async () => {
+  it('shows the signal, then each tab with only its day', async () => {
     await expect(
       scene((s) => {
         s.loaded('agenda', { agenda, refreshing: false, problem: null })
@@ -73,6 +79,11 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('Fixed'))
           .toHaveCount(1)
+          .expect(Locator.text('Tue, Dec 15'))
+          .toBeAbsent()
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
+          .expect(Locator.text('Mon, Dec 14'))
+          .toBeAbsent()
           .expect(Locator.text('Tue, Dec 15'))
           .toExist()
           .expect(Locator.text('09:00', { exact: true }))
@@ -143,13 +154,20 @@ describe('the week page', () => {
           refreshing: false,
           problem: null,
         })
+          .expect(Locator.text('Overnight travel'))
+          .toHaveCount(1)
+          .expect(Locator.text('22:00', { exact: true }))
+          .toExist()
+          .expect(Locator.text('2 hr', { exact: true }))
+          .toExist()
+          .expect(Locator.text(' free'))
+          .toHaveCount(0)
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .expect(Locator.text(' free'))
           .toHaveCount(2)
           .expect(Locator.text('Overnight travel'))
-          .toHaveCount(2)
+          .toHaveCount(1)
           .expect(Locator.text('00:00', { exact: true }))
-          .toExist()
-          .expect(Locator.text('2 hr', { exact: true }))
           .toExist()
           .expect(Locator.text('8 hr', { exact: true }))
           .toExist()
@@ -192,8 +210,14 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('23 hr', { exact: true }))
           .toExist()
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
+          .expect(Locator.text('Travel'))
+          .toBeAbsent()
           .expect(Locator.text('Nothing planned.'))
-          .toHaveCount(6)
+          .toHaveCount(1)
+          .childEmit(AgendaTabsKit, selected('Later'))
+          .expect(Locator.text('Nothing planned.'))
+          .toHaveCount(5)
       })
     ).resolves.toBeUndefined()
   })
@@ -223,8 +247,13 @@ describe('the week page', () => {
           refreshing: false,
           problem: null,
         })
+          .expect(other)
+          .toBeDisabled(false)
+          .expect(Locator.text('no estimate'))
+          .toHaveCount(0)
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .expect(HtmlLocator.role('button'))
-          .toHaveCount(2)
+          .toHaveCount(1)
           .expect(Locator.text('no estimate'))
           .toHaveCount(1)
           .click(completeBank)
@@ -238,22 +267,25 @@ describe('the week page', () => {
           .toBeDisabled()
           .expect(completeBank)
           .toHaveAttribute('aria-busy', 'true')
+          .keepPending(CompleteTask)
+          .childEmit(AgendaTabsKit, selected('Today'))
           .expect(other)
           .toBeDisabled()
           .expect(other)
           .toHaveAttribute('aria-busy', 'false')
           .resolve(
             CompleteTask,
-            TaskMessage.FinishedCompletion({ problem: 'Check OmniFocus.' })
+            AppMessage.FinishedCompletion({ problem: 'Check OmniFocus.' })
           )
           .expect(HtmlLocator.role('alert'))
           .toHaveText('Check OmniFocus.')
+          .expect(other)
+          .toBeDisabled(false)
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .expect(completeBank)
           .toBeDisabled(false)
           .expect(completeBank)
           .toHaveAttribute('aria-busy', 'false')
-          .expect(other)
-          .toBeDisabled(false)
       })
     ).resolves.toBeUndefined()
   })
@@ -264,9 +296,10 @@ describe('the week page', () => {
     await expect(
       scene((s) => {
         s.loaded('agenda', { agenda, refreshing: false, problem: null })
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .click(completeBank)
           .expectExact(CompleteTask)
-          .resolve(CompleteTask, TaskMessage.FinishedCompletion({ problem }))
+          .resolve(CompleteTask, AppMessage.FinishedCompletion({ problem }))
           .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
           .expect(Locator.text(problem))
           .toExist()
@@ -288,9 +321,96 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('Could not refresh: Executor is not running'))
           .toExist()
-          .expect(Locator.text('Call the bank'))
+          .expect(Locator.text('Standup'))
           .toExist()
       })
+    ).resolves.toBeUndefined()
+  })
+
+  it('keeps the selected tab through a refresh and a failed read', async () => {
+    const later: Agenda = {
+      ...agenda,
+      blocks: [
+        {
+          id: id('taxes'),
+          title: 'File taxes',
+          start: at('2026-12-17T10:00'),
+          end: at('2026-12-17T11:00'),
+          placement: 'Later',
+          estimated: true,
+        },
+      ],
+    }
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+          .childEmit(AgendaTabsKit, selected('Later'))
+          .loaded('agenda', { agenda: later, refreshing: true, problem: null })
+          .expect(tab('Later'))
+          .toHaveAttribute('aria-selected', 'true')
+          .expect(Locator.text('File taxes'))
+          .toExist()
+          .loadFailed('agenda', new AgendaUnavailable({ message: 'Offline' }))
+          .expect(tab('Later'))
+          .toBeAbsent()
+          .loaded('agenda', { agenda: later, refreshing: false, problem: null })
+          .expect(tab('Later'))
+          .toHaveAttribute('aria-selected', 'true')
+          .expect(Locator.text('Thu, Dec 17'))
+          .toExist()
+          .expect(Locator.text('Mon, Dec 14'))
+          .toBeAbsent()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('opens on Today and shows only the days of the clicked tab', async () => {
+    const app = AppNoDeps.pipe(
+      Component.provide(
+        GetAgenda.toLayer(
+          Effect.succeed(() =>
+            Effect.succeed({ agenda, refreshing: false, problem: null })
+          )
+        )
+      ),
+      Component.provide(
+        CompleteTask.toLayer(Effect.succeed(() => Effect.never))
+      )
+    )
+    await expect(
+      Effect.runPromise(
+        Effect.gen(function* clickTabs() {
+          const play = yield* HtmlPlay.make(app, { route: AppRoute.Week() })
+          yield* play
+            .expect(HtmlLocator.role('tablist', { name: 'Agenda days' }))
+            .toExist()
+          yield* play
+            .expect(tab('Today'))
+            .toHaveAttribute('aria-selected', 'true')
+          yield* play.expect(Locator.text('Mon, Dec 14')).toExist()
+          yield* play.expect(Locator.text('Tue, Dec 15')).toBeAbsent()
+
+          yield* play.click(tab('Tomorrow'))
+          yield* play
+            .expect(tab('Tomorrow'))
+            .toHaveAttribute('aria-selected', 'true')
+          yield* play.expect(Locator.text('Mon, Dec 14')).toBeAbsent()
+          yield* play.expect(Locator.text('Tue, Dec 15')).toExist()
+          yield* play.expect(Locator.text('Call the bank')).toExist()
+
+          yield* play.click(tab('Later'))
+          yield* play.expect(Locator.text('Tue, Dec 15')).toBeAbsent()
+          yield* play.expect(Locator.text('Wed, Dec 16')).toExist()
+          yield* play.expect(Locator.text('Sun, Dec 20')).toExist()
+          yield* play.expect(Locator.text('Nothing planned.')).toHaveCount(5)
+
+          yield* play.keydown(tab('Later'), 'Home')
+          yield* play
+            .expect(tab('Today'))
+            .toHaveAttribute('aria-selected', 'true')
+          yield* play.expect(Locator.text('Mon, Dec 14')).toExist()
+        }).pipe(Effect.scoped, Effect.provide(TestHost.layer()))
+      )
     ).resolves.toBeUndefined()
   })
 
@@ -349,8 +469,12 @@ describe('the week page', () => {
       await Effect.runPromise(
         Effect.gen(function* click() {
           const play = yield* HtmlPlay.make(app, { route: AppRoute.Week() })
+          yield* play.click(tab('Tomorrow'))
           yield* play.click(completeBank)
           yield* play.expect(Locator.text('Plan refreshed')).toExist()
+          yield* play
+            .expect(tab('Tomorrow'))
+            .toHaveAttribute('aria-selected', 'true')
           if (problem === null) {
             yield* play.expect(HtmlLocator.role('button')).toHaveCount(0)
           } else {

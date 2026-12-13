@@ -4,12 +4,12 @@ import type { Html } from 'effect/ui/html'
 
 import type { AgendaBlock } from '#agenda.ts'
 import type { ActionId } from '#domain/omnifocus.ts'
-import { TaskMessage } from '#ui/complete-task.ts'
+import { AppMessage } from '#ui/app-message.ts'
 import { AgendaRow } from '#ui/components/agenda-row.ts'
 import { Icon } from '#ui/components/icon.ts'
 
 export const TaskItem = (
-  h: Html.H<typeof TaskMessage.Type>,
+  h: Html.H<typeof AppMessage.Type>,
   task: AgendaBlock,
   planTime: number,
   pending: ActionId | null
@@ -32,7 +32,7 @@ export const TaskItem = (
         .attr('aria-label', `Complete ${task.title} in OmniFocus`)
         .attr('aria-busy', completing ? 'true' : 'false')
         .disabled(pending !== null)
-        .on('click', TaskMessage.ClickedComplete({ id: task.id, planTime }))
+        .on('click', AppMessage.ClickedComplete({ id: task.id, planTime }))
         .children(
           completing
             ? Icon(h, mdiProgressHelper).class(
