@@ -14,17 +14,11 @@ export const FreeTime = <M>(h: Html.H<M>, gap: Interval) => {
   return h.li
     .key(`free:${DateTime.toEpochMillis(gap.start)}`)
     .class(
-      'rounded-[14px] border border-dashed border-task/45 bg-break px-3 py-2 text-task sm:px-4'
+      'agenda-row border-dashed border-task/45 bg-break py-2 text-[13px] font-semibold text-task tabular-nums'
     )
     .children(
-      h.span
-        .class(
-          'inline-flex items-center gap-1.5 rounded-md bg-task/10 px-2 py-0.5 text-[13px] font-semibold tabular-nums'
-        )
-        .children(
-          h.time(clock(gap.start)),
-          Icon(h, mdiCoffeeOutline).class('size-4'),
-          h.span(`${agendaDuration(minutes)} free`)
-        )
+      Icon(h, mdiCoffeeOutline).class('-ml-2 size-5 justify-self-center'),
+      h.time.class('agenda-time bg-task/10').children(clock(gap.start)),
+      h.span(`${agendaDuration(minutes)} free`)
     )
 }

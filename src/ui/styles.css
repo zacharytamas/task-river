@@ -55,6 +55,56 @@
     background-size: 68%;
   }
 
+  .agenda-row {
+    @apply grid items-center gap-x-2 rounded-[14px] border px-3 sm:gap-x-4 sm:px-4;
+    grid-template-columns: 2.25rem 3.5rem minmax(0, 1fr);
+  }
+
+  .agenda-time {
+    @apply justify-self-start rounded-md px-2 text-[13px]/5 font-semibold;
+  }
+
+  .task-row {
+    @apply border-line/70;
+  }
+
+  .task-row summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .task-row details::details-content {
+    grid-column: 1 / -1;
+  }
+
+  .task-row:has(details[open]) {
+    @apply border-line bg-paper shadow-paper;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .task-row {
+      transition:
+        background-color 180ms ease,
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    .task-row details::details-content {
+      block-size: 0;
+      overflow: hidden;
+      opacity: 0;
+      interpolate-size: allow-keywords;
+      transition:
+        block-size 180ms ease,
+        opacity 180ms ease,
+        content-visibility 180ms allow-discrete;
+    }
+
+    .task-row details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
+
   .task-time {
     background: light-dark(#dcecf1, #254554);
     color: light-dark(#24526b, #bce5f7);

@@ -20,7 +20,7 @@ export const TaskItem = (
     return row.children(
       h.a
         .class(
-          '-my-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-full text-muted hover:text-task focus-visible:text-task'
+          'row-start-1 -ml-2 grid size-11 place-items-center rounded-full text-muted hover:text-task focus-visible:text-task'
         )
         .attr('href', href)
         .attr('title', `Open in ${label}`)
@@ -32,7 +32,7 @@ export const TaskItem = (
   return row.children(
     h.button
       .class(
-        'group order-first -my-1 -ml-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted',
+        'group row-start-1 -ml-2 grid size-11 cursor-pointer place-items-center rounded-full text-muted',
         'enabled:hover:text-task focus-visible:text-task disabled:cursor-wait'
       )
       .attr('type', 'button')

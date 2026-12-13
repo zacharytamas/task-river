@@ -53,6 +53,8 @@ const page = HtmlScene.make(AppNoDeps, { route: AppRoute.Week() })
 const completeBank = HtmlLocator.role('button', {
   name: 'Complete Call the bank',
 })
+const summaryText = (text: string) =>
+  Locator.inside(Locator.tag('summary'), Locator.text(text))
 const tab = (name: AgendaTab) => HtmlLocator.role('tab', { name })
 const selected = (value: AgendaTab) =>
   ({ _tag: 'Selected', value, activationDirection: 'none' }) as const
@@ -115,6 +117,8 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('Fixed'))
           .toHaveCount(1)
+          .expect(Locator.tag('details'))
+          .toBeAbsent()
           .expect(Locator.text('Tue, Dec 15'))
           .toBeAbsent()
           .childEmit(AgendaTabsKit, selected('Tomorrow'))
@@ -124,11 +128,81 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('09:00', { exact: true }))
           .toExist()
-          .expect(Locator.text('15 min', { exact: true }))
-          .toExist()
           .expect(Locator.text('Call the bank'))
           .toExist()
-          .expect(Locator.text('no estimate'))
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('keeps timing details collapsed and completion outside the task disclosure', async () => {
+    const details = Locator.tag('details')
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda,
+          scope: 'test',
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
+          .expect(details)
+          .toHaveAttribute('open', false)
+          .expect(summaryText('Call the bank'))
+          .toExist()
+          .expect(summaryText('09:00'))
+          .toExist()
+          .expect(summaryText('15 min'))
+          .toBeAbsent()
+          .expect(summaryText('No estimate'))
+          .toBeAbsent()
+          .expect(Locator.inside(details, Locator.text('15 min planned')))
+          .toExist()
+          .expect(Locator.inside(details, Locator.text('Ends at 09:15')))
+          .toExist()
+          .expect(Locator.inside(details, Locator.text('No estimate')))
+          .toExist()
+          .expect(completeBank)
+          .toExist()
+          .expect(Locator.inside(details, completeBank))
+          .toBeAbsent()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('keeps the duration and missing estimate in the details of an active task', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            now: at('2026-12-15T09:05'),
+            blocks: agenda.blocks.map((block) => ({
+              ...block,
+              placement: 'Active' as const,
+            })),
+          },
+          scope: 'test',
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
+          .expect(summaryText('09:00'))
+          .toExist()
+          .expect(summaryText('15 min'))
+          .toBeAbsent()
+          .expect(summaryText('no estimate'))
+          .toBeAbsent()
+          .expect(
+            Locator.inside(
+              Locator.tag('details'),
+              Locator.text('15 min planned')
+            )
+          )
+          .toExist()
+          .expect(
+            Locator.inside(Locator.tag('details'), Locator.text('No estimate'))
+          )
           .toExist()
       })
     ).resolves.toBeUndefined()
@@ -293,12 +367,10 @@ describe('the week page', () => {
         })
           .expect(other)
           .toBeDisabled(false)
-          .expect(Locator.text('no estimate'))
-          .toHaveCount(0)
+          .expect(summaryText('15 min'))
+          .toBeAbsent()
           .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .expect(HtmlLocator.role('button'))
-          .toHaveCount(1)
-          .expect(Locator.text('no estimate'))
           .toHaveCount(1)
           .click(completeBank)
           .expectExact(

@@ -1,5 +1,5 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { mdiLockOutline } from '@mdi/js'
+import { mdiCalendarMonthOutline } from '@mdi/js'
 import type { Html } from 'effect/ui/html'
 
 import type { AgendaEvent } from '#agenda.ts'
@@ -10,9 +10,8 @@ export const EventItem = <M>(h: Html.H<M>, event: AgendaEvent) =>
   AgendaRow(h, event)
     .key(`event:${event.id}`)
     .children(
-      h.small
-        .class(
-          'flex shrink-0 items-center gap-1 text-xs font-medium text-fixed'
-        )
-        .children(Icon(h, mdiLockOutline).class('size-4'), 'Fixed')
+      Icon(h, mdiCalendarMonthOutline).class(
+        'col-start-1 row-start-1 -ml-2 size-5 justify-self-center text-fixed'
+      ),
+      h.span.class('sr-only').children('Fixed')
     )
