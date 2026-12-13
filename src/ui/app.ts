@@ -47,9 +47,15 @@ export const AppNoDeps = Html.component({
     AppRoute.match(route, {
       Week: () =>
         h.div(
+          h.div
+            .class('river-mark')
+            .attrs({ role: 'img', 'aria-label': 'Task River' }),
           problem === null ? null : h.p.attr('role', 'alert').children(problem),
           AsyncResult.match(h.queries.agenda, {
-            onInitial: () => h.p('Reading tasks and events…'),
+            onInitial: () =>
+              h.p
+                .class('py-4 text-center text-sm text-muted')
+                .children('Reading tasks and events…'),
             onFailure: (failure) => {
               const message = Option.match(AsyncResult.error(failure), {
                 onNone: () => 'The plan could not be read.',

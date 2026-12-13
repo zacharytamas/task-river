@@ -62,7 +62,7 @@ export const Week = (
   const { events, blocks, now } = latest.agenda
   const { revision } = latest
   const items = [...events, ...blocks].toSorted(byStart)
-  return h.div.class('mx-auto max-w-2xl').children(
+  return h.main(
     WeekHeader(h, latest),
     AgendaTabs(
       h,
