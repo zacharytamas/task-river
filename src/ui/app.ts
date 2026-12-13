@@ -32,10 +32,10 @@ export const AppNoDeps = Html.component({
     tab: 'Today' as const,
   }),
   update: {
-    ClickedComplete: ($, { id, planTime }) =>
+    ClickedComplete: ($, { id, revision }) =>
       $.model.pending === null
         ? $.evolve({ pending: id, problem: null }).run(
-            CompleteTask.make({ id, planTime })
+            CompleteTask.make({ id, revision })
           )
         : $.model,
     FinishedCompletion: ($, { problem }) =>
@@ -61,7 +61,7 @@ export const AppNoDeps = Html.component({
                   Week(
                     h,
                     {
-                      agenda: value.agenda,
+                      ...value,
                       refreshing: failure.waiting,
                       problem: message,
                     },

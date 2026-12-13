@@ -95,6 +95,7 @@ export const agenda = ({
 /** What the page gets: the newest plan, and whether a newer one is coming. */
 export const Latest = Schema.Struct({
   agenda: Agenda,
+  revision: Schema.NonEmptyString,
   /** A newer plan is being read; ask again shortly. */
   refreshing: Schema.Boolean,
   /** Why the last read failed, when the plan shown is older than that read. */
@@ -104,6 +105,6 @@ export type Latest = typeof Latest.Type
 
 export const CompleteTaskRequest = Schema.Struct({
   id: ActionId,
-  planTime: Schema.Int,
+  revision: Schema.NonEmptyString,
 })
 export type CompleteTaskRequest = typeof CompleteTaskRequest.Type

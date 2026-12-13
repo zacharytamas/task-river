@@ -11,7 +11,7 @@ import { Icon } from '#ui/components/icon.ts'
 export const TaskItem = (
   h: Html.H<typeof AppMessage.Type>,
   task: AgendaBlock,
-  planTime: number,
+  revision: string,
   pending: ActionId | null
 ) => {
   const completing = pending === task.id
@@ -32,7 +32,7 @@ export const TaskItem = (
         .attr('aria-label', `Complete ${task.title} in OmniFocus`)
         .attr('aria-busy', completing ? 'true' : 'false')
         .disabled(pending !== null)
-        .on('click', AppMessage.ClickedComplete({ id: task.id, planTime }))
+        .on('click', AppMessage.ClickedComplete({ id: task.id, revision }))
         .children(
           completing
             ? Icon(h, mdiProgressHelper).class(

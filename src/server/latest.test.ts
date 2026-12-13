@@ -87,6 +87,7 @@ describe('the latest plan', () => {
     )
     expect(result.latest).toStrictEqual({
       agenda: agendaAt(MONDAY_8AM, 'saved'),
+      revision: expect.any(String),
       refreshing: false,
       problem: null,
     })
@@ -149,6 +150,7 @@ describe('the latest plan', () => {
     )
     expect(result.soon).toStrictEqual({
       agenda: agendaAt(MONDAY_8AM, 'saved'),
+      revision: expect.any(String),
       refreshing: false,
       problem: 'Executor is down',
     })
@@ -247,7 +249,31 @@ describe('completing a planned action', () => {
     ...agendaAt(MONDAY_8AM, 'saved'),
     blocks: [block],
   }
-  const input = { id: block.id, planTime: DateTime.toEpochMillis(MONDAY_8AM) }
+
+  it('rejects replay after a same-ID rollover at the same instant', async () => {
+    const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
+    const next = { ...saved, headline: 'next occurrence' }
+    const result = await run(
+      Effect.gen(function* replay() {
+        const { get, complete } = yield* makeLatest(
+          () => Effect.succeed(next),
+          storeWith(saved),
+          write
+        )
+        const input = { id: block.id, revision: (yield* get).revision }
+        yield* complete(input)
+        yield* later(0)
+        const latest = yield* get
+        return { latest, replay: yield* Effect.result(complete(input)) }
+      })
+    )
+    expect(result.latest.agenda.headline).toBe('next occurrence')
+    expect(write).toHaveBeenCalledOnce()
+    expect(result.replay).toMatchObject({
+      _tag: 'Failure',
+      failure: { _tag: 'StaleTask' },
+    })
+  })
 
   it('serializes duplicate clicks and refreshes even a fresh plan', async () => {
     const write = vi.fn<OmniFocus['Service']['complete']>(() => Effect.void)
@@ -260,6 +286,7 @@ describe('completing a planned action', () => {
           store,
           write
         )
+        const input = { id: block.id, revision: (yield* get).revision }
         const unknown = yield* Effect.flip(
           complete({ ...input, id: id('other') })
         )
@@ -292,6 +319,7 @@ describe('completing a planned action', () => {
           storeWith(saved),
           write
         )
+        const input = { id: block.id, revision: (yield* get).revision }
         yield* complete(input)
         yield* Deferred.await(fake.done)
         yield* Effect.yieldNow
@@ -329,6 +357,7 @@ describe('completing a planned action', () => {
           store,
           () => Effect.void
         )
+        const input = { id: block.id, revision: (yield* first.get).revision }
         yield* first.complete(input)
         yield* Deferred.await(fake.done)
         yield* Effect.yieldNow
@@ -373,6 +402,7 @@ describe('completing a planned action', () => {
         const { get, complete } = yield* makeLatest(refresh, store, write)
         yield* later(FRESH_MILLIS + 1)
         yield* get
+        const input = { id: block.id, revision: (yield* get).revision }
         const completion = yield* Effect.forkChild(complete(input))
         yield* Deferred.await(writing)
         yield* Deferred.succeed(fake.release, 'ok')
@@ -407,6 +437,7 @@ describe('completing a planned action', () => {
           )
         }
         const { complete, get } = yield* makeLatest(refresh, store, write)
+        const input = { id: block.id, revision: (yield* get).revision }
         yield* complete(input)
         yield* Deferred.await(started)
         const first = yield* get
@@ -442,6 +473,7 @@ describe('completing a planned action', () => {
           storeWith(saved),
           write
         )
+        const input = { id: block.id, revision: (yield* get).revision }
         const fiber = yield* Effect.forkChild(Effect.flip(complete(input)))
         yield* TestClock.adjust('30 seconds')
         return { error: yield* Fiber.join(fiber), latest: yield* get }
@@ -460,6 +492,7 @@ describe('completing a planned action', () => {
           storeWith(saved),
           () => Effect.fail(new ExecutorError({ message: 'lost response' }))
         )
+        const input = { id: block.id, revision: (yield* get).revision }
         const error = yield* Effect.flip(complete(input))
         return { error, latest: yield* get }
       })

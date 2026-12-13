@@ -64,7 +64,12 @@ describe('the week page', () => {
   it('shows the signal, then each tab with only its day', async () => {
     await expect(
       scene((s) => {
-        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+        s.loaded('agenda', {
+          agenda,
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
           .expect(Locator.text('Up next'))
           .toExist()
           .expect(Locator.text('ROOM: The work fits.'))
@@ -116,6 +121,7 @@ describe('the week page', () => {
               tuesdayEvent('Pickup', '13:05', '13:15'),
             ],
           },
+          revision: 'one',
           refreshing: false,
           problem: null,
         })
@@ -153,6 +159,7 @@ describe('the week page', () => {
               tuesdayEvent('Late call', '23:30', '23:45'),
             ],
           },
+          revision: 'one',
           refreshing: false,
           problem: null,
         })
@@ -203,6 +210,7 @@ describe('the week page', () => {
               },
             ],
           },
+          revision: 'one',
           refreshing: false,
           problem: null,
         })
@@ -246,6 +254,7 @@ describe('the week page', () => {
       scene((s) => {
         s.loaded('agenda', {
           agenda: withTwoTasks,
+          revision: 'one',
           refreshing: false,
           problem: null,
         })
@@ -262,7 +271,7 @@ describe('the week page', () => {
           .expectExact(
             CompleteTask.make({
               id: id('bank'),
-              planTime: DateTime.toEpochMillis(agenda.now),
+              revision: 'one',
             })
           )
           .expect(completeBank)
@@ -297,7 +306,12 @@ describe('the week page', () => {
       'Could not confirm completion. Check OmniFocus before trying again.'
     await expect(
       scene((s) => {
-        s.loaded('agenda', { agenda, refreshing: false, problem: null })
+        s.loaded('agenda', {
+          agenda,
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
           .childEmit(AgendaTabsKit, selected('Tomorrow'))
           .click(completeBank)
           .expectExact(CompleteTask)
@@ -318,6 +332,7 @@ describe('the week page', () => {
       scene((s) => {
         s.loaded('agenda', {
           agenda,
+          revision: 'one',
           refreshing: true,
           problem: 'Executor is not running',
         })
@@ -332,7 +347,7 @@ describe('the week page', () => {
   })
 
   it('restores a recent plan before the next read and ignores expired copies', async () => {
-    const latest = { agenda, refreshing: false, problem: null }
+    const latest = { agenda, revision: 'one', refreshing: false, problem: null }
     const cache = Query.layer().pipe(Layer.provide(GetAgenda.persistence))
     const source = GetAgenda.toLayer(() => Effect.succeed(latest))
     const restore = GetAgenda.peek({}).pipe(Effect.provide(cache))
@@ -368,7 +383,12 @@ describe('the week page', () => {
         },
       ],
     }
-    const cached = { agenda: later, refreshing: false, problem: null }
+    const cached = {
+      agenda: later,
+      revision: 'one',
+      refreshing: false,
+      problem: null,
+    }
     const offline = new AgendaUnavailable({ message: 'Offline' })
     await expect(
       scene((s) => {
@@ -393,7 +413,12 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('Updated 08:00, checking for changes…'))
           .toExist()
-          .loaded('agenda', { agenda, refreshing: false, problem: null })
+          .loaded('agenda', {
+            agenda,
+            revision: 'one',
+            refreshing: false,
+            problem: null,
+          })
           .expect(HtmlLocator.role('alert'))
           .toBeAbsent()
           .expect(Locator.text('File taxes'))
@@ -413,7 +438,12 @@ describe('the week page', () => {
       Component.provide(
         GetAgenda.toLayer(
           Effect.succeed(() =>
-            Effect.succeed({ agenda, refreshing: false, problem: null })
+            Effect.succeed({
+              agenda,
+              revision: 'one',
+              refreshing: false,
+              problem: null,
+            })
           )
         )
       ),
@@ -501,6 +531,7 @@ describe('the week page', () => {
                   headline: 'Plan refreshed',
                 }
               : agenda,
+            revision: 'one',
             refreshing: false,
             problem: null,
           }))
@@ -532,11 +563,7 @@ describe('the week page', () => {
         )
       )
       expect(requests).toStrictEqual([
-        [
-          'POST',
-          '/api/tasks/complete',
-          { id: 'bank', planTime: DateTime.toEpochMillis(agenda.now) },
-        ],
+        ['POST', '/api/tasks/complete', { id: 'bank', revision: 'one' }],
       ])
     }
   )
