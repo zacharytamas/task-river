@@ -126,6 +126,49 @@ describe.each(environments)('%s', (_, provider) => {
 })
 
 describe('provider identity', () => {
+  it('opens a repeat in the source app without exposing proof or attempting a write', async () => {
+    const scripts: string[] = []
+    const provider = omniFocus(
+      scriptedExecutor((script) => {
+        scripts.push(script)
+        return {
+          snapshot: {
+            tasks: [
+              { ...row('repeat'), repeat: { rule: 'FREQ=DAILY' } },
+              { ...row('ordinary'), repeat: null },
+            ],
+          },
+          evening: { tasks: [], omitted: 0 },
+        }
+      })
+    )
+    const { blocks, error } = await Effect.runPromise(
+      Effect.gen(function* checkRepeat() {
+        yield* monday
+        const latest = yield* LatestAgenda
+        const { agenda, revision } = yield* latest.get
+        const failure = yield* Effect.flip(
+          latest.complete({ id: id('repeat'), revision })
+        )
+        return { blocks: agenda.blocks, error: failure }
+      }).pipe(
+        Effect.provide(server),
+        Effect.provide([
+          provider.server,
+          KeyValueStore.layerMemory,
+          TestClock.layer(),
+        ])
+      )
+    )
+    expect(blocks[0]).toMatchObject({
+      external: { label: 'OmniFocus', href: 'omnifocus:///task/repeat' },
+    })
+    expect(blocks[1]).not.toHaveProperty('external')
+    expect(JSON.stringify(blocks)).not.toContain('proof')
+    expect(error._tag).toBe('UnverifiedOccurrence')
+    expect(scripts).toHaveLength(1)
+  })
+
   it.each([
     { nextId: 'a', expected: ['a', 'b'] },
     { nextId: 'new', expected: ['b'] },

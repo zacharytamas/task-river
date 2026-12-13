@@ -31,7 +31,7 @@ export class GetAgenda extends Query.Service<GetAgenda>()(
 ) {
   static readonly persistence = (scope: string) =>
     QueryPersistence.layerKvs({
-      prefix: `task-river-v3-${scope}`,
+      prefix: `task-river-v4-${scope}`,
       maxAge: '1 day',
     })
 

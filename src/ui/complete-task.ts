@@ -19,7 +19,7 @@ const problemFor = (status: number, label: string) => {
       return 'The plan changed. Check the updated task before completing it.'
     }
     case 422: {
-      return `Could not verify this occurrence. Complete it in ${label}.`
+      return 'This task changed. Check the updated agenda before trying again.'
     }
     default: {
       return uncertain(label)

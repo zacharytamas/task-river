@@ -32,6 +32,9 @@ export class TaskCompletion extends Context.Service<
   TaskCompletion,
   {
     readonly source: TaskSource['Service']
+    readonly external?: (
+      task: TaskOccurrence
+    ) => { label: string; href: string } | undefined
     readonly complete: (
       target: TaskOccurrence
     ) => Effect.Effect<void, UnverifiedOccurrence | CompletionUnconfirmed>

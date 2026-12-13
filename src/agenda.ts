@@ -17,7 +17,7 @@ export const AgendaEvent = Schema.Struct({
 export type AgendaEvent = typeof AgendaEvent.Type
 
 /** Time the plan holds for an action. */
-export const AgendaBlock = Schema.Struct({
+const Block = Schema.Struct({
   ...Selection.fields,
   start: Schema.DateTimeUtc,
   end: Schema.DateTimeUtc,
@@ -27,6 +27,13 @@ export const AgendaBlock = Schema.Struct({
     Schema.Literal('Booked').transform('Scheduled'),
   ]),
   estimated: Schema.Boolean,
+})
+export const AgendaBlock = Schema.Struct({
+  ...Block.fields,
+  completionRevision: Schema.optionalKey(Schema.NonEmptyString),
+  external: Schema.optionalKey(
+    Schema.Struct({ label: Schema.NonEmptyString, href: Schema.NonEmptyString })
+  ),
 })
 export type AgendaBlock = typeof AgendaBlock.Type
 
@@ -41,7 +48,7 @@ export const Agenda = Schema.Struct({
 export type Agenda = typeof Agenda.Type
 
 const SavedBlock = Schema.Struct({
-  ...AgendaBlock.fields,
+  ...Block.fields,
   proof: Schema.optionalKey(Proof),
 })
 export const SavedPlan = Schema.Struct({
@@ -49,6 +56,22 @@ export const SavedPlan = Schema.Struct({
   blocks: Schema.Array(SavedBlock),
 })
 export type SavedPlan = typeof SavedPlan.Type
+
+// An active reservation must never pick up a successor's completion token. If
+// its conditional write would already fail, show the source link until it ends.
+const activeProof = (saved: Proof | undefined, current: Proof | undefined) => {
+  if (!current || !saved) {
+    return
+  }
+  if (
+    (current.conditional || saved.conditional) &&
+    (current.conditional !== saved.conditional ||
+      current.evidence !== saved.evidence)
+  ) {
+    return
+  }
+  return saved
+}
 
 export const agenda = ({
   proofs,
@@ -61,8 +84,11 @@ export const agenda = ({
   const title = (id: ActionId) => byId.get(id)?.name ?? id
   const blocks = [...placements].flatMap(([id, p]) => {
     const action = byId.get(id)
+    const current = proofs.get(id)
     const proof =
-      p._tag === 'Active' ? input.savedBlocks.get(id)?.proof : proofs.get(id)
+      p._tag === 'Active'
+        ? activeProof(input.savedBlocks.get(id)?.proof, current)
+        : current
     return action && 'block' in p
       ? [
           {

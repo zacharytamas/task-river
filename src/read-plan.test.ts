@@ -205,6 +205,68 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
     expect(view.blocks).toStrictEqual([block])
   })
 
+  it('keeps the active time but withdraws completion when an ordinary task starts repeating', async () => {
+    const ordinary = {
+      ...block,
+      proof: { occurrence: null, evidence: 'check-nonrepeat' },
+    }
+    const repeat = {
+      snapshot: {
+        tasks: [
+          { ...task('a', block.title, 15), repeat: { rule: 'FREQ=DAILY' } },
+        ],
+      },
+      evening: { tasks: [], omitted: 0 },
+    }
+    const { view } = await atMonday8am(
+      replanFrom(Option.some({ ...saved, blocks: [ordinary] })).pipe(
+        Effect.provide([
+          omniFocus(fakeExecutor(repeat)).reader,
+          Calendar.layer.pipe(Layer.provide(fakeExecutor({ items: [] }))),
+        ]),
+        Effect.orDie
+      )
+    )
+    expect(view.blocks).toStrictEqual([block])
+  })
+
+  it.each(['same', 'advanced', null])(
+    'keeps the active time without adopting another guarded occurrence (%s)',
+    async (completionToken) => {
+      const proof = {
+        conditional: true as const,
+        occurrence: null,
+        evidence: 'same',
+      }
+      const result = {
+        snapshot: {
+          tasks: [
+            {
+              ...task('a', block.title, 15),
+              repeat: { rule: 'FREQ=DAILY' },
+              completionToken,
+            },
+          ],
+        },
+        evening: { tasks: [], omitted: 0 },
+      }
+      const { view } = await atMonday8am(
+        replanFrom(
+          Option.some({ ...saved, blocks: [{ ...block, proof }] })
+        ).pipe(
+          Effect.provide([
+            omniFocus(fakeExecutor(result)).reader,
+            Calendar.layer.pipe(Layer.provide(fakeExecutor({ items: [] }))),
+          ]),
+          Effect.orDie
+        )
+      )
+      expect(view.blocks).toStrictEqual([
+        completionToken === 'same' ? { ...block, proof } : block,
+      ])
+    }
+  )
+
   it('releases the active row after confirmed completion even if the file stays unchanged', async () => {
     const latest = await atMonday8am(
       Effect.gen(function* releaseBlock() {

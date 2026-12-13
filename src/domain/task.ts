@@ -12,6 +12,8 @@ export const Selection = Schema.Struct({
 export const Proof = Schema.Struct({
   occurrence: Schema.NullOr(Schema.NonEmptyString),
   evidence: Schema.NonEmptyString,
+  // The provider checks this exact state inside the write operation.
+  conditional: Schema.optionalKey(Schema.Literal(true)),
 })
 export type Proof = typeof Proof.Type
 

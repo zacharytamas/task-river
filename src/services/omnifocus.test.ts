@@ -322,3 +322,96 @@ describe('completing in OmniFocus', () => {
     expect(scripts).toHaveLength(2)
   })
 })
+
+const guarded = (
+  token: string | null,
+  result: unknown,
+  scripts: string[],
+  repeat: unknown
+) => {
+  const provider = omniFocus(
+    scriptedExecutor((script) => {
+      scripts.push(script)
+      if (script.includes('schedule_snapshot')) {
+        return {
+          snapshot: {
+            tasks: [{ ...task('bank'), repeat, completionToken: token }],
+          },
+          evening: { tasks: [], omitted: 0 },
+        }
+      }
+      return result
+    })
+  )
+  return Effect.gen(function* useGuard() {
+    const { source, complete } = yield* TaskCompletion
+    const proof = (yield* source.read).proofs.get(block.id)
+    return yield* Effect.result(
+      complete({
+        id: block.id,
+        title: block.title,
+        ...(proof ? { proof } : {}),
+      })
+    )
+  }).pipe(Effect.provide(provider.server), Effect.runPromise)
+}
+
+describe('Swiss conditional completion', () => {
+  it('does not fall back to a legacy write for a missing token in a guarded snapshot', async () => {
+    const result = await Effect.runPromise(
+      readWith({
+        snapshot: {
+          tasks: [
+            { ...task('one'), completionToken: 'guard' },
+            { ...task('two'), repeat: null },
+          ],
+        },
+        evening: { tasks: [], omitted: 0 },
+      })
+    )
+    expect([...result.proofs.keys()]).toStrictEqual(['one'])
+  })
+
+  it.each([null, { rule: 'FREQ=DAILY' }])(
+    'uses a single guarded command for a child or direct repeat (%#)',
+    async (repeat) => {
+      const scripts: string[] = []
+      const completionToken = 'opaque "token"'
+      const answer = await guarded(
+        completionToken,
+        { id: 'bank', outcome: 'completed' },
+        scripts,
+        repeat
+      )
+      expect(answer._tag).toBe('Success')
+      expect(scripts).toHaveLength(2)
+      expect(scripts[1]).toBe(
+        `return unpack(await tools.swiss.org.swiss.omnifocus_complete_scheduled_task(${JSON.stringify({ id: 'bank', completionToken })}))`
+      )
+    }
+  )
+
+  it.each([
+    [{ id: 'bank', outcome: 'changed' }, 'UnverifiedOccurrence'],
+    [{ id: 'other', outcome: 'completed' }, 'CompletionUnconfirmed'],
+    [null, 'CompletionUnconfirmed'],
+  ] as const)(
+    'never retries or downgrades after a refusal or a lost result (%#)',
+    async (reply, tag) => {
+      const scripts: string[] = []
+      const answer = await guarded('original', reply, scripts, null)
+      expect(answer).toMatchObject({ _tag: 'Failure', failure: { _tag: tag } })
+      expect(scripts).toHaveLength(2)
+      expect(scripts[1]).toContain('complete_scheduled_task')
+    }
+  )
+
+  it('refuses a child without a token even when its own rule is null', async () => {
+    const scripts: string[] = []
+    await expect(guarded(null, null, scripts, null)).resolves.toMatchObject({
+      _tag: 'Failure',
+      failure: { _tag: 'UnverifiedOccurrence' },
+    })
+    expect(scripts).toHaveLength(1)
+  })
+})
