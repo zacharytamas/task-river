@@ -286,13 +286,13 @@ export const omniFocus = (
     reader: Layer.succeed(TaskSource)(source),
     server: paired({
       source,
-      external: (target) =>
-        canComplete(target)
-          ? undefined
-          : {
-              label: source.label,
-              href: `omnifocus:///task/${encodeURIComponent(target.id)}`,
-            },
+      link: (target) => {
+        const link = {
+          label: source.label,
+          href: `omnifocus:///task/${encodeURIComponent(target.id)}`,
+        }
+        return canComplete(target) ? { sourceLink: link } : { external: link }
+      },
       complete: (target) => {
         if (!canComplete(target)) {
           return Effect.fail(new UnverifiedOccurrence())

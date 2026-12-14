@@ -9,6 +9,12 @@ export const Selection = Schema.Struct({
   title: Schema.String,
 })
 
+export const SourceLink = Schema.Struct({
+  label: Schema.NonEmptyString,
+  href: Schema.NonEmptyString,
+})
+export type SourceLink = typeof SourceLink.Type
+
 export const Proof = Schema.Struct({
   occurrence: Schema.NullOr(Schema.NonEmptyString),
   evidence: Schema.NonEmptyString,

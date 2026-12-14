@@ -344,6 +344,11 @@ describe('finishing early', () => {
   })
 })
 
+const omniFocusLink = (encodedId: string) => ({
+  label: 'OmniFocus',
+  href: `omnifocus:///task/${encodedId}`,
+})
+
 describe('provider identity', () => {
   it('opens a repeat in the source app without exposing proof or attempting a write', async () => {
     const scripts: string[] = []
@@ -379,13 +384,72 @@ describe('provider identity', () => {
         ])
       )
     )
-    expect(blocks[0]).toMatchObject({
-      external: { label: 'OmniFocus', href: 'omnifocus:///task/repeat' },
-    })
-    expect(blocks[1]).not.toHaveProperty('external')
+    expect(
+      blocks.map(({ external, sourceLink }) => ({ external, sourceLink }))
+    ).toStrictEqual([
+      { external: omniFocusLink('repeat'), sourceLink: undefined },
+      { external: undefined, sourceLink: omniFocusLink('ordinary') },
+    ])
     expect(JSON.stringify(blocks)).not.toContain('proof')
     expect(error._tag).toBe('UnverifiedOccurrence')
     expect(scripts).toHaveLength(1)
+  })
+
+  it('links a guarded task to its source while keeping its row revision', async () => {
+    const provider = omniFocus(
+      scriptedExecutor(() => ({
+        snapshot: {
+          tasks: [
+            { ...row('guarded/1'), completionToken: 'token' },
+            { ...row('unguarded'), completionToken: null },
+          ],
+        },
+        tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
+      }))
+    )
+    const blocks = await Effect.runPromise(
+      Effect.gen(function* readLinks() {
+        yield* monday
+        const latest = yield* LatestAgenda
+        return (yield* latest.get).agenda.blocks
+      }).pipe(
+        Effect.provide(server),
+        Effect.provide([
+          provider.server,
+          KeyValueStore.layerMemory,
+          TestClock.layer(),
+        ])
+      )
+    )
+    expect(blocks[0]).toMatchObject({
+      sourceLink: omniFocusLink('guarded%2F1'),
+      completionRevision: expect.any(String),
+    })
+    expect(blocks[0]).not.toHaveProperty('external')
+    expect(blocks[1]).toMatchObject({ external: omniFocusLink('unguarded') })
+    expect(blocks[1]).not.toHaveProperty('sourceLink')
+    expect(blocks[1]).not.toHaveProperty('completionRevision')
+  })
+
+  it('offers no source link for a provider without one', async () => {
+    const blocks = await Effect.runPromise(
+      Effect.gen(function* readMemory() {
+        yield* monday
+        return (yield* (yield* LatestAgenda).get).agenda.blocks
+      }).pipe(
+        Effect.provide(server),
+        Effect.provide([
+          memory('no-links'),
+          KeyValueStore.layerMemory,
+          TestClock.layer(),
+        ])
+      )
+    )
+    expect(blocks.length).toBeGreaterThan(0)
+    for (const block of blocks) {
+      expect(block).not.toHaveProperty('external')
+      expect(block).not.toHaveProperty('sourceLink')
+    }
   })
 
   it.each([
