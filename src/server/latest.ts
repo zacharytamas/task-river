@@ -72,15 +72,11 @@ const publicPlan = (
     blocks: agenda.blocks.map((saved) => {
       const { proof: _proof, ...block } = saved
       const completionRevision = rowRevisions.get(saved.id)
-      const row = completionRevision ? { ...block, completionRevision } : block
-      const found = link?.(saved)
-      if (!found) {
-        return row
+      return {
+        ...block,
+        ...link?.(saved),
+        ...(completionRevision ? { completionRevision } : {}),
       }
-      const { completable, ...target } = found
-      return completionRevision || completable
-        ? { ...row, sourceLink: target }
-        : { ...row, external: target }
     }),
   },
 })

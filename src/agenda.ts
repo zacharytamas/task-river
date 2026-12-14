@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 import { EventId } from '#domain/calendar.ts'
 import { Signal } from '#domain/pressure.ts'
-import { ActionId, Selection, Proof } from '#domain/task.ts'
+import { ActionId, Selection, Proof, SourceLink } from '#domain/task.ts'
 import { byStart } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
@@ -28,10 +28,7 @@ const Block = Schema.Struct({
   ]),
   estimated: Schema.Boolean,
 })
-const SourceLink = Schema.Struct({
-  label: Schema.NonEmptyString,
-  href: Schema.NonEmptyString,
-})
+
 export const AgendaBlock = Schema.Struct({
   ...Block.fields,
   completionRevision: Schema.optionalKey(Schema.NonEmptyString),
