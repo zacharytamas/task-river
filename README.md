@@ -39,11 +39,11 @@ Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`.
 
 ## How it plans
 
-- Blocks go between 06:00 and 23:00 America/New_York. Tasks tagged `Slot/Evening` must fit between 17:00 and 23:00.
+- Blocks go between 06:00 and 23:00 America/New_York. Tasks must fit within every assigned [schedule](docs/schedules.md). Each schedule can allow several daily ranges. The OmniFocus mapping covers Morning, Evening, Hygiene, and Bedtime under `Slot`.
 - A task with no estimate gets five minutes.
 - Blocks avoid timed events on every calendar. All-day events never block time.
 - A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.
-- Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first.
+- Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first. For equal deadlines, work with fewer allowed minutes takes priority.
 - The planner keeps eligible bookings for today and tomorrow and plans the remaining five days fresh each time.
 - If the first plan misses an upcoming deadline, the planner tries up to 12 alternative schedules. It can release future bookings or move a task and its prerequisites earlier in the queue. Active blocks stay fixed and overdue work keeps priority. It prefers fewer missed deadlines, then fewer deadlines without a known finish, less total lateness, and finally fewer moved bookings. A tie preserves the original plan. SLIPPING describes the selected schedule. The search cannot prove that every alternative would miss a deadline.
 

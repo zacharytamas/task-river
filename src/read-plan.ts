@@ -5,6 +5,7 @@ import { assess } from '#domain/pressure.ts'
 import type { ActionId, TaskOccurrence } from '#domain/task.ts'
 import { addDays, localDate, midnight } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
+import { defaultSchedules } from '#schedule-config.ts'
 import { Calendar } from '#services/calendar.ts'
 import { TaskSource } from '#services/tasks.ts'
 
@@ -33,7 +34,7 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
   const input = {
     now,
     actions: backlog.actions,
-    evening: backlog.evening,
+    schedules: defaultSchedules,
     busy: timed.map((e) => ({ start: e.start, end: e.end })),
     savedBlocks: new Map(
       [...savedBlocks].filter(([id, block]) => {

@@ -10,13 +10,7 @@ import {
   show,
   span,
 } from '#domain/fixtures.ts'
-import {
-  dayWindow,
-  eveningWindow,
-  onStep,
-  plan,
-  planningDays,
-} from '#domain/plan.ts'
+import { dayWindow, onStep, plan, planningDays } from '#domain/plan.ts'
 import { assess } from '#domain/pressure.ts'
 import {
   backlog,
@@ -26,7 +20,7 @@ import {
   fragmented,
   generatedWeek,
 } from '#domain/scenarios.ts'
-import { byStart, localDate } from '#domain/time.ts'
+import { byStart, localDate, window as clockWindow } from '#domain/time.ts'
 
 const ms = DateTime.toEpochMillis
 describe('whole-plan deadline repair', () => {
@@ -216,8 +210,8 @@ describe('generated weeks', () => {
         }
         const { start, end } = placement.block
         const day = localDate(start)
-        const window = input.evening.has(task.id)
-          ? eveningWindow(day)
+        const window = task.scheduleIds.includes('evening')
+          ? clockWindow(day, '17:00', '23:00')
           : dayWindow(day)
         const length =
           task.estimatedMinutes._tag === 'Explicit'

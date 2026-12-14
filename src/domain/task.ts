@@ -36,12 +36,12 @@ export interface Action {
   readonly estimatedMinutes: Estimate
   readonly effectiveDeferDate: Option.Option<DateTime.Utc>
   readonly effectiveDueDate: Option.Option<DateTime.Utc>
+  readonly scheduleIds: readonly string[]
   readonly predecessorIds: readonly ActionId[]
   readonly hold: 'OnHold' | 'BlockedUnexplained' | null
 }
 
 export interface TaskSnapshot {
   readonly actions: readonly Action[]
-  readonly evening: ReadonlySet<ActionId>
   readonly proofs: ReadonlyMap<ActionId, Proof>
 }

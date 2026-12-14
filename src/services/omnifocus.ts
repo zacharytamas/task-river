@@ -2,6 +2,8 @@ import { Effect, Layer, Option, Schema } from 'effect'
 
 import { ActionId } from '#domain/task.ts'
 import type { Action, Proof, TaskOccurrence } from '#domain/task.ts'
+import configured from '#omnifocus-schedules.json'
+import { defaultSchedules } from '#schedule-config.ts'
 import {
   Executor,
   ExecutorError,
@@ -19,24 +21,31 @@ import {
   snapshot,
 } from '#services/tasks.ts'
 
-/** The OmniFocus tag `Slot/Evening`. */
-const EVENING_TAG = 'fgwMbsDcY56'
+/** OmniFocus tag ID to Task River schedule ID. Descendant tags carry the same schedule. */
+const TagSchedules = Schema.Record(Schema.String, Schema.NonEmptyString)
+export type TagSchedules = typeof TagSchedules.Type
+const validMapping = Schema.is(TagSchedules)
 
 const Read = Schema.Struct({
   snapshot: Snapshot,
-  evening: Schema.optionalKey(
-    Schema.Struct({
-      tasks: Schema.Array(Schema.Struct({ id: ActionId })),
-      // Any omitted match would let an evening-only task slip into the daytime.
-      omitted: Schema.Literal(0),
-    })
+  tagged: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        tasks: Schema.Array(Schema.Struct({ id: ActionId })),
+        // Any omitted match would let a restricted task run outside its schedule.
+        omitted: Schema.Literal(0),
+      })
+    )
   ),
 })
 
-const SCRIPT = `const snapshot = unpack(await tools.swiss.org.swiss.omnifocus_schedule_snapshot({}))
+const script = (tags: readonly string[]) =>
+  `const snapshot = unpack(await tools.swiss.org.swiss.omnifocus_schedule_snapshot({}))
 if ('tags' in snapshot) return { snapshot }
-const evening = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks({ tag: '${EVENING_TAG}' }))
-return { snapshot, evening }`
+const tagged = {}
+for (const tag of ${JSON.stringify(tags)}) tagged[tag] = unpack(await tools.swiss.org.swiss.omnifocus_find_tasks({ tag }))
+return { snapshot, tagged }`
 
 const holdFor = (task: SwissTask): Action['hold'] => {
   const { blocked, reasons } = task.availability
@@ -60,24 +69,63 @@ const holdFor = (task: SwissTask): Action['hold'] => {
 const invalidTags = () =>
   new TaskReadError({ message: 'Incomplete OmniFocus tag hierarchy.' })
 
-const eveningIds = Effect.fnUntraced(function* eveningIds({
-  snapshot: { tasks, tags },
-  evening,
-}: typeof Read.Type) {
-  if (!tags) {
-    if (!evening) {
-      return yield* invalidTags()
-    }
-    // The separate tag lookup can include tasks outside the remaining backlog.
-    return new Set(tasks.map((t) => t.id)).intersection(
-      new Set(evening.tasks.map((t) => t.id))
+const mappingFor = (schedules: TagSchedules) => {
+  if (
+    !validMapping(schedules) ||
+    Object.keys(schedules).some((tag) => !tag.trim())
+  ) {
+    return Effect.fail(
+      new TaskReadError({
+        message:
+          'Invalid OmniFocus schedule mapping. Expected tag IDs mapped to schedule IDs.',
+      })
     )
   }
+  const mapping = new Map(Object.entries(schedules))
+  // Checking unused entries too keeps a typo from surfacing only once a task gets the tag.
+  return [...mapping.values()].every((id) => defaultSchedules.has(id))
+    ? Effect.succeed(mapping)
+    : Effect.fail(
+        new TaskReadError({
+          message: 'The OmniFocus schedule mapping names an unknown schedule.',
+        })
+      )
+}
+
+const assignments = Effect.fnUntraced(function* assignments(
+  { snapshot: { tasks, tags }, tagged }: typeof Read.Type,
+  mapping: ReadonlyMap<string, string>
+) {
+  const result = new Map<ActionId, Set<string>>()
+  const assign = (task: ActionId, schedules: Iterable<string>) => {
+    for (const schedule of schedules) {
+      result.set(task, (result.get(task) ?? new Set()).add(schedule))
+    }
+  }
+  if (!tags) {
+    if (!tagged) {
+      return yield* invalidTags()
+    }
+    // A tag lookup includes descendant tags and tasks outside the remaining backlog.
+    for (const [tag, schedule] of mapping) {
+      const matches = tagged[tag]
+      if (!matches) {
+        return yield* invalidTags()
+      }
+      for (const task of matches.tasks) {
+        assign(task.id, [schedule])
+      }
+    }
+    return result
+  }
   const parents = new Map(tags.map((t) => [t.id, t.parentId]))
-  if (parents.size !== tags.length || !parents.has(EVENING_TAG)) {
+  if (
+    parents.size !== tags.length ||
+    [...mapping.keys()].some((tag) => !parents.has(tag))
+  ) {
     return yield* invalidTags()
   }
-  const eveningTags = new Set<string>()
+  const inherited = new Map<string, string[]>()
   for (const tag of tags) {
     const path = new Set<string>()
     let id: string | null = tag.id
@@ -92,17 +140,17 @@ const eveningIds = Effect.fnUntraced(function* eveningIds({
       }
       id = parent
     }
-    if (path.has(EVENING_TAG)) {
-      eveningTags.add(tag.id)
-    }
+    inherited.set(
+      tag.id,
+      [...path].flatMap((ancestor) => mapping.get(ancestor) ?? [])
+    )
   }
-  const result = new Set<ActionId>()
   for (const task of tasks) {
     if (!task.tagIds || task.tagIds.some((id) => !parents.has(id))) {
       return yield* invalidTags()
     }
-    if (task.tagIds.some((id) => eveningTags.has(id))) {
-      result.add(task.id)
+    for (const tag of task.tagIds) {
+      assign(task.id, inherited.get(tag) ?? [])
     }
   }
   return result
@@ -122,11 +170,13 @@ const proofFor = (task: SwissTask, legacy: boolean): Proof | undefined => {
 }
 
 const normalize = Effect.fnUntraced(function* normalize(
-  read: typeof Read.Type
+  read: typeof Read.Type,
+  mapping: ReadonlyMap<string, string>
 ) {
   const { tasks } = read.snapshot
   // A missing token in a newer snapshot must never enable an older write.
   const legacy = tasks.every((t) => t.completionToken === undefined)
+  const scheduled = yield* assignments(read, mapping)
   return yield* snapshot({
     actions: tasks.map((task) => {
       const {
@@ -136,9 +186,12 @@ const normalize = Effect.fnUntraced(function* normalize(
         tagIds: _tags,
         ...action
       } = task
-      return { ...action, hold: holdFor(task) }
+      return {
+        ...action,
+        scheduleIds: [...(scheduled.get(task.id) ?? [])].toSorted(),
+        hold: holdFor(task),
+      }
     }),
-    evening: yield* eveningIds(read),
     proofs: new Map(
       tasks.flatMap((task) => {
         const proof = proofFor(task, legacy)
@@ -204,23 +257,29 @@ const canComplete = (task: TaskOccurrence) =>
 
 export const omniFocus = (
   executor: Layer.Layer<Executor, unknown>,
-  store = 'local'
+  store = 'local',
+  schedules: TagSchedules = configured
 ) => {
   const source = TaskSource.of({
     scope: `omnifocus/${store}`,
     label: 'OmniFocus',
     ...(store === 'local' ? { legacyPlanKey: 'plan' } : {}),
-    read: Executor.use((client) => client.run(SCRIPT, Read)).pipe(
-      Effect.provide(executor),
-      Effect.mapError(
-        (cause) =>
-          new TaskReadError({
-            message: `Could not read OmniFocus tasks. ${executorReadMessage(cause)}`,
-            cause,
-          })
-      ),
-      Effect.flatMap(normalize)
-    ),
+    read: Effect.gen(function* read() {
+      const mapping = yield* mappingFor(schedules)
+      const result = yield* Executor.use((client) =>
+        client.run(script([...mapping.keys()]), Read)
+      ).pipe(
+        Effect.provide(executor),
+        Effect.mapError(
+          (cause) =>
+            new TaskReadError({
+              message: `Could not read OmniFocus tasks. ${executorReadMessage(cause)}`,
+              cause,
+            })
+        )
+      )
+      return yield* normalize(result, mapping)
+    }),
   })
   return {
     reader: Layer.succeed(TaskSource)(source),

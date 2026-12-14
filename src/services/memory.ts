@@ -11,7 +11,6 @@ import {
 export interface MemoryTask {
   readonly action: Action
   readonly occurrence: string
-  readonly evening?: boolean
   readonly next?: MemoryTask
 }
 
@@ -31,9 +30,6 @@ export const memoryTasks = (scope: string, initial: readonly MemoryTask[]) =>
           Effect.flatMap((tasks) =>
             snapshot({
               actions: tasks.map((t) => t.action),
-              evening: new Set(
-                tasks.filter((t) => t.evening).map((t) => t.action.id)
-              ),
               proofs: new Map(
                 tasks.map((t) => [
                   t.action.id,

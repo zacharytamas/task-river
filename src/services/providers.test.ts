@@ -1,4 +1,5 @@
 // @effect-diagnostics unstableApiUsage:off
+import '#services/schedule-fixture.ts'
 import { DateTime, Effect, Layer, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { KeyValueStore } from 'effect/persistence'
@@ -7,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Latest } from '#agenda.ts'
 import { action, id, MONDAY_8AM, at } from '#domain/fixtures.ts'
+import { readPlan } from '#read-plan.ts'
 import { replanFrom } from '#replan.ts'
 import { Api } from '#server/api.ts'
 import { LatestAgenda } from '#server/latest.ts'
@@ -26,7 +28,10 @@ const server = LatestAgenda.layer.pipe(
 const memory = (scope: string) =>
   memoryTasks(scope, [
     { action: action('a'), occurrence: 'first' },
-    { action: action('b'), occurrence: 'second', evening: true },
+    {
+      action: action('b', { scheduleIds: ['evening'] }),
+      occurrence: 'second',
+    },
   ])
 const evening = 'fgwMbsDcY56'
 const row = (name: string) => ({
@@ -48,7 +53,7 @@ const swiss = (enriched: boolean) => {
         if (!enriched) {
           return {
             snapshot: { tasks },
-            evening: { tasks: [{ id: 'b' }], omitted: 0 },
+            tagged: { fgwMbsDcY56: { tasks: [{ id: 'b' }], omitted: 0 } },
           }
         }
         return {
@@ -125,6 +130,105 @@ describe.each(environments)('%s', (_, provider) => {
   })
 })
 
+const ids = (...names: string[]) => ({
+  tasks: names.map((name) => ({ id: name })),
+  omitted: 0,
+})
+const planAt655 = (source: Layer.Layer<TaskSource>) =>
+  Effect.runPromise(
+    Effect.gen(function* brushing() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at('2026-12-14T06:55')))
+      const { placements, pressure } = yield* readPlan(new Map())
+      return { placements, pressure }
+    }).pipe(Effect.provide([source, calendar, TestClock.layer()]))
+  )
+describe('schedule parity', () => {
+  // The acceptance brushing case, plus a task whose schedules never overlap.
+  const assignments = [
+    ['trim-nails', ['hygiene'], ['hyg']],
+    ['brush-am', ['morning', 'hygiene'], ['teeth', 'am']],
+    ['read', ['morning', 'bedtime'], ['am', 'pm']],
+  ] as const
+  const tagSchedules = { hyg: 'hygiene', am: 'morning', pm: 'bedtime' }
+  const rows = assignments.map(([name, , tagIds]) => ({
+    ...row(name),
+    estimatedMinutes: 5,
+    repeat: null,
+    tagIds,
+  }))
+  const sources = {
+    memory: memoryTasks(
+      'brushing',
+      assignments.map(([name, scheduleIds]) => ({
+        action: action(name, { minutes: 5, scheduleIds }),
+        occurrence: name,
+      }))
+    ),
+    'Swiss with tag ancestry': omniFocus(
+      scriptedExecutor(() => ({
+        snapshot: {
+          tags: [
+            { id: 'hyg', parentId: null },
+            { id: 'teeth', parentId: 'hyg' },
+            { id: 'am', parentId: null },
+            { id: 'pm', parentId: null },
+          ],
+          tasks: rows,
+        },
+      })),
+      'local',
+      tagSchedules
+    ).reader,
+    'Swiss tag lookups': omniFocus(
+      scriptedExecutor(() => ({
+        snapshot: { tasks: rows.map(({ tagIds: _tags, ...r }) => r) },
+        // A lookup by `hyg` includes tasks tagged with its child `teeth`.
+        tagged: {
+          hyg: ids('trim-nails', 'brush-am'),
+          am: ids('brush-am', 'read'),
+          pm: ids('read'),
+        },
+      })),
+      'local',
+      tagSchedules
+    ).reader,
+  }
+
+  it('places and explains equivalent assignments the same way in every provider', async () => {
+    const [inMemory, ...others] = await Promise.all(
+      Object.values(sources).map(planAt655)
+    )
+    expect(inMemory?.placements.get(id('brush-am'))).toMatchObject({
+      block: { start: at('2026-12-14T06:55') },
+    })
+    expect(inMemory?.placements.get(id('trim-nails'))).toMatchObject({
+      block: { start: at('2026-12-14T21:00') },
+    })
+    expect(inMemory?.placements.get(id('read'))).toMatchObject({
+      _tag: 'Unplaceable',
+      reason: { _tag: 'ScheduleConflict' },
+    })
+    expect(others).toStrictEqual([inMemory, inMemory])
+  })
+
+  it('refuses a memory task with an unknown schedule', async () => {
+    const error = await Effect.runPromise(
+      TaskSource.use((source) => source.read).pipe(
+        Effect.provide(
+          memoryTasks('unknown', [
+            {
+              action: action('a', { scheduleIds: ['lunch'] }),
+              occurrence: 'a',
+            },
+          ])
+        ),
+        Effect.flip
+      )
+    )
+    expect(error._tag).toBe('TaskReadError')
+  })
+})
+
 describe('provider identity', () => {
   it('opens a repeat in the source app without exposing proof or attempting a write', async () => {
     const scripts: string[] = []
@@ -138,7 +242,7 @@ describe('provider identity', () => {
               { ...row('ordinary'), repeat: null },
             ],
           },
-          evening: { tasks: [], omitted: 0 },
+          tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
         }
       })
     )

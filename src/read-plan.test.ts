@@ -1,5 +1,6 @@
 // Effect's KeyValueStore is still marked unstable.
 // @effect-diagnostics unstableApiUsage:off
+import '#services/schedule-fixture.ts'
 import { DateTime, Effect, Layer, Option, Schema } from 'effect'
 import { KeyValueStore } from 'effect/persistence'
 import { TestClock } from 'effect/testing'
@@ -32,7 +33,7 @@ const omnifocus = {
   snapshot: {
     tasks: [task('a', 'Call the bank', 15), task('b', 'Read chapter', null)],
   },
-  evening: { tasks: [{ id: 'b' }], omitted: 0 },
+  tagged: { fgwMbsDcY56: { tasks: [{ id: 'b' }], omitted: 0 } },
 }
 
 const calendar = {
@@ -184,7 +185,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
         { ...task('a', block.title, 15), effectiveDeferDate: time(tomorrow) },
       ],
     },
-    evening: { tasks: [], omitted: 0 },
+    tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
   }
   const refresh = (current: Option.Option<Agenda>) =>
     replanFrom(current).pipe(
@@ -216,7 +217,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
           { ...task('a', block.title, 15), repeat: { rule: 'FREQ=DAILY' } },
         ],
       },
-      evening: { tasks: [], omitted: 0 },
+      tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
     }
     const { view } = await atMonday8am(
       replanFrom(Option.some({ ...saved, blocks: [ordinary] })).pipe(
@@ -248,7 +249,7 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
             },
           ],
         },
-        evening: { tasks: [], omitted: 0 },
+        tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
       }
       const { view } = await atMonday8am(
         replanFrom(

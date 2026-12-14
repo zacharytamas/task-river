@@ -49,8 +49,7 @@ export const agendaDuration = durationWithUnits(' hr', ' min')
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-const windowName = (w: WindowPressure) =>
-  `${w.window === 'day' ? 'Daytime' : 'Evening'} on ${dateOf(w.day)}`
+const windowName = (w: WindowPressure) => `${w.window} on ${dateOf(w.day)}`
 
 const reasonText = (reason: Reason, title: (id: ActionId) => string) =>
   Reason.match(reason, {
@@ -59,9 +58,11 @@ const reasonText = (reason: Reason, title: (id: ActionId) => string) =>
     UnreadableEstimate: () => 'its estimate could not be read',
     Cycle: () => 'its predecessors wait on each other',
     WaitsOn: ({ id }) => `waits on "${title(id)}"`,
-    NoSlot: ({ evening }) =>
-      evening
-        ? 'no evening opening long enough this week'
+    ScheduleConflict: ({ schedules }) =>
+      `conflicting schedules: ${schedules.join(' and ')}`,
+    NoSlot: ({ schedules }) =>
+      schedules.length > 0
+        ? `no opening long enough this week for ${schedules.join(' and ')}`
         : 'no opening long enough this week',
   })
 
@@ -82,6 +83,15 @@ const missText = (miss: Miss, title: (id: ActionId) => string) => {
 
 const tightReason = (input: ReportInput, title: (id: ActionId) => string) => {
   const { pressure } = input
+  for (const id of pressure.scheduleConflicts) {
+    const placement = input.placements.get(id)
+    if (
+      placement?._tag === 'Unplaceable' &&
+      placement.reason._tag === 'ScheduleConflict'
+    ) {
+      return `"${title(id)}" has ${reasonText(placement.reason, title)}.`
+    }
+  }
   const window = pressure.windows.find((w) => w.tight && w.blocks > 0)
   if (window) {
     return `${windowName(window)} has ${duration(window.freeMinutes)} free around its work.`

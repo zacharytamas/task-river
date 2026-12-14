@@ -2,8 +2,6 @@ import { DateTime, Option, Schema } from 'effect'
 
 import {
   STABILITY_DAYS,
-  dayWindow,
-  eveningWindow,
   onStep,
   Placement,
   PLANNING_DAYS,
@@ -11,6 +9,7 @@ import {
   planningDays,
 } from '#domain/plan.ts'
 import type { PlanInput } from '#domain/plan.ts'
+import { availability, scheduleKey } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { addDays, byStart, LocalDate, localDate } from '#domain/time.ts'
@@ -37,7 +36,7 @@ export type Miss = typeof Miss.Type
 
 export const WindowPressure = Schema.Struct({
   day: LocalDate,
-  window: Schema.Literals(['day', 'evening']),
+  window: Schema.String,
   /** Usable free minutes left in the window. */
   freeMinutes: Schema.Int,
   /** The longest single opening left in the window. */
@@ -62,7 +61,8 @@ export const Pressure = Schema.Struct({
   ),
   /** Tasks with no slot anywhere in the planning window. */
   noSlot: Schema.Array(ActionId),
-  /** Today's and tomorrow's daytime and evening windows that are not over yet. */
+  scheduleConflicts: Schema.Array(ActionId),
+  /** Today's and tomorrow's availability windows that are not over yet. */
   windows: Schema.Array(WindowPressure),
   /** A scenario, not a forecast: what changes if unestimated tasks run long. */
   scenario: Schema.Struct({
@@ -135,44 +135,54 @@ export const usableOpenings = (
 const windowPressure = (
   input: PlanInput,
   placements: Placements,
-  needsRoom: (kind: WindowPressure['window']) => boolean
+  unmet: ReadonlySet<ActionId>
 ) => {
   const blocks = [...placements.values()]
     .map(blockOf)
     .filter((b) => b !== undefined)
   const occupied = [...input.busy, ...blocks].toSorted(byStart)
+  const groups = new Map([[scheduleKey([]), availability(input.schedules, [])]])
+  const needsRoom = new Set<string>()
+  for (const action of input.actions) {
+    const key = scheduleKey(action.scheduleIds)
+    if (!groups.has(key)) {
+      groups.set(key, availability(input.schedules, action.scheduleIds))
+    }
+    if (unmet.has(action.id)) {
+      needsRoom.add(key)
+    }
+  }
   return planningDays(input.now)
     .slice(0, STABILITY_DAYS)
     .flatMap((day) =>
-      (['day', 'evening'] as const).map((kind) => {
-        const w = kind === 'day' ? dayWindow(day) : eveningWindow(day)
-        return {
-          day,
-          kind,
-          start: DateTime.max(input.now, w.start),
-          end: w.end,
+      [...groups].flatMap(([key, group]): WindowPressure[] => {
+        const ranges = group
+          .on(day)
+          .filter((w) => ms(w.end) > ms(input.now))
+          .map((w) => ({ start: DateTime.max(input.now, w.start), end: w.end }))
+        if (ranges.length === 0) {
+          return []
         }
+        const count = blocks.filter((b) =>
+          ranges.some((w) => ms(b.start) < ms(w.end) && ms(b.end) > ms(w.start))
+        ).length
+        const gaps = ranges
+          .flatMap((w) => usableOpenings(w, occupied))
+          .map((gap) => minutes(ms(gap.end) - ms(gap.start)))
+        const freeMinutes = gaps.reduce((a, b) => a + b, 0)
+        return [
+          {
+            day,
+            window: group.names.join(' and ') || 'Daytime',
+            freeMinutes,
+            largestMinutes: Math.max(0, ...gaps),
+            blocks: count,
+            tight:
+              (count > 0 || needsRoom.has(key)) && freeMinutes < TIGHT_MINUTES,
+          },
+        ]
       })
     )
-    .filter(({ start, end }) => ms(start) < ms(end))
-    .map(({ day, kind, start, end }): WindowPressure => {
-      const inside = (i: Interval) =>
-        ms(i.start) < ms(end) && ms(i.end) > ms(start)
-      const gaps = usableOpenings({ start, end }, occupied).map((gap) =>
-        minutes(ms(gap.end) - ms(gap.start))
-      )
-      const count = blocks.filter(inside).length
-      const freeMinutes = gaps.reduce((a, b) => a + b, 0)
-      const matters = count > 0 || needsRoom(kind)
-      return {
-        day,
-        window: kind,
-        freeMinutes,
-        largestMinutes: Math.max(0, ...gaps),
-        blocks: count,
-        tight: matters && freeMinutes < TIGHT_MINUTES,
-      }
-    })
 }
 
 const pushedOut = (base: Placements, scenario: Placements) =>
@@ -189,7 +199,7 @@ const pushedOut = (base: Placements, scenario: Placements) =>
 const signalOf = (
   misses: Miss[],
   windows: WindowPressure[],
-  noSlot: ActionId[],
+  hasUnplacedWork: boolean,
   scenario: { misses: Miss[]; pushedOut: ActionId[] }
 ): Signal => {
   if (misses.length > 0) {
@@ -197,7 +207,7 @@ const signalOf = (
   }
   const tight =
     windows.some((w) => w.tight) ||
-    noSlot.length > 0 ||
+    hasUnplacedWork ||
     scenario.misses.length > 0 ||
     scenario.pushedOut.length > 0
   return tight ? 'TIGHT' : 'ROOM'
@@ -213,14 +223,20 @@ export const assess = (
   const actions = new Map(input.actions.map((a) => [a.id, a]))
   const misses = findMisses(input.actions, base, now, lastDay)
 
-  const noSlotReasons = [...base].flatMap(([id, p]) =>
-    p._tag === 'Unplaceable' && p.reason._tag === 'NoSlot'
-      ? [{ id, evening: p.reason.evening }]
-      : []
-  )
-  const windows = windowPressure(input, base, (kind) =>
-    noSlotReasons.some((n) => n.evening === (kind === 'evening'))
-  )
+  const noSlot: ActionId[] = []
+  const scheduleConflicts: ActionId[] = []
+  for (const [id, p] of base) {
+    if (p._tag !== 'Unplaceable') {
+      continue
+    }
+    if (p.reason._tag === 'NoSlot') {
+      noSlot.push(id)
+    }
+    if (p.reason._tag === 'ScheduleConflict') {
+      scheduleConflicts.push(id)
+    }
+  }
+  const windows = windowPressure(input, base, new Set(noSlot))
 
   const scenarioPlan = input.actions.some(
     (a) => a.estimatedMinutes._tag === 'Missing'
@@ -249,12 +265,17 @@ export const assess = (
       : []
   })
 
-  const noSlot = noSlotReasons.map((n) => n.id)
   return {
-    signal: signalOf(misses, windows, noSlot, scenario),
+    signal: signalOf(
+      misses,
+      windows,
+      noSlot.length > 0 || scheduleConflicts.length > 0,
+      scenario
+    ),
     misses,
     overdue,
     noSlot,
+    scheduleConflicts,
     windows,
     scenario,
   }

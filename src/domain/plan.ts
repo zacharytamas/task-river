@@ -2,6 +2,8 @@ import { DateTime, Option, Schema } from 'effect'
 
 import { cycleIds } from '#domain/cycles.ts'
 import { repair } from '#domain/repair.ts'
+import { availability, planningHours, scheduleKey } from '#domain/schedule.ts'
+import type { ScheduleCatalog } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { addDays, Interval, localDate, midnight, window } from '#domain/time.ts'
@@ -15,9 +17,7 @@ export const PLANNING_DAYS = 7
 export const DEFAULT_MINUTES = 5
 
 /** Where any block may go on `day`. */
-export const dayWindow = (day: LocalDate) => window(day, '06:00', '23:00')
-/** Where an evening-only block may go on `day`. */
-export const eveningWindow = (day: LocalDate) => window(day, '17:00', '23:00')
+export const dayWindow = (day: LocalDate) => window(day, ...planningHours)
 /** The local days the plan covers, starting today. */
 export const planningDays = (now: DateTime.Utc) => {
   const today = localDate(now)
@@ -40,7 +40,8 @@ export const Reason = Schema.TaggedUnion({
   UnreadableEstimate: {},
   Cycle: {},
   WaitsOn: { id: ActionId },
-  NoSlot: { evening: Schema.Boolean },
+  NoSlot: { schedules: Schema.Array(Schema.String) },
+  ScheduleConflict: { schedules: Schema.Array(Schema.String) },
 })
 export type Reason = typeof Reason.Type
 
@@ -62,7 +63,7 @@ export type Placement = typeof Placement.Type
 export interface PlanInput {
   readonly now: DateTime.Utc
   readonly actions: readonly Action[]
-  readonly evening: ReadonlySet<ActionId>
+  readonly schedules: ScheduleCatalog
   /** Commitments the plan must not overlap. */
   readonly busy: readonly Interval[]
   /** Blocks carried forward from the previous plan, by action. */
@@ -132,7 +133,11 @@ interface Planner {
   readonly now: number
   readonly stabilityEnd: number
   readonly planningEnd: number
-  readonly windowsFor: (a: Action) => Span[]
+  readonly scheduleFor: (a: Action) => {
+    windows: Span[]
+    names: string[]
+    minutes: number
+  }
   readonly length: (a: Action) => number
 }
 
@@ -181,8 +186,26 @@ const makePlanner = (input: PlanInput): Planner => {
   const rawNow = ms(input.now)
   const today = localDate(input.now)
   const days = planningDays(input.now)
-  const dayWindows = days.map((d) => span(dayWindow(d)))
-  const eveningWindows = days.map((d) => span(eveningWindow(d)))
+  const cache = new Map<string, ReturnType<Planner['scheduleFor']>>()
+  const keys = new Map(
+    input.actions.map((a) => [a.id, scheduleKey(a.scheduleIds)])
+  )
+  const scheduleFor = (a: Action) => {
+    const key = keys.get(a.id) ?? scheduleKey(a.scheduleIds)
+    const existing = cache.get(key)
+    if (existing) {
+      return existing
+    }
+    const allowed = availability(input.schedules, a.scheduleIds)
+    const windows = days.flatMap(allowed.on).map(span)
+    const minutes = windows.reduce(
+      (total, w) => total + (w.end - w.start) / MINUTE,
+      0
+    )
+    const result = { windows, names: allowed.names, minutes }
+    cache.set(key, result)
+    return result
+  }
   const length = (a: Action) => {
     const { estimatedMinutes: e } = a
     // These pass on their deadline without reserving time of their own.
@@ -197,7 +220,7 @@ const makePlanner = (input: PlanInput): Planner => {
     now: Math.ceil(rawNow / MINUTE) * MINUTE,
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
-    windowsFor: (a) => (input.evening.has(a.id) ? eveningWindows : dayWindows),
+    scheduleFor,
     length,
   }
 }
@@ -206,7 +229,7 @@ const activeConflicts = (p: Planner, a: Action, b: Span) => {
   const checks: [Conflict, boolean][] = [
     ['overlapsCommitment', p.input.busy.some((i) => overlaps(span(i), b))],
     ['estimateChanged', b.end - b.start !== p.length(a)],
-    ['outsideWindow', !p.windowsFor(a).some((w) => within(b, w))],
+    ['outsideWindow', !p.scheduleFor(a).windows.some((w) => within(b, w))],
     [
       'beforeDefer',
       Option.exists(a.effectiveDeferDate, (t) => ms(t) > b.start),
@@ -258,7 +281,7 @@ const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
       b.start < p.stabilityEnd &&
       b.end - b.start === p.length(a) &&
       b.start >= Math.max(p.now, release(p, a)) &&
-      p.windowsFor(a).some((w) => within(b, w)) &&
+      p.scheduleFor(a).windows.some((w) => within(b, w)) &&
       !s.occupied.some((o) => overlaps(o, b))
     ) {
       blocks.set(a.id, b)
@@ -273,13 +296,12 @@ type Prioritized = Planner & {
   readonly held: ReadonlyMap<ActionId, Span>
 }
 
-/** Earliest deadline first, then evening-only work, then source order. */
+/** Earliest deadline first, then fewer allowed minutes, then source order. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
-  const evening = (a: Action) => Number(p.input.evening.has(a.id))
   return (a: Action, b: Action) =>
     p.deadline(a) - p.deadline(b) ||
-    evening(b) - evening(a) ||
+    p.scheduleFor(a).minutes - p.scheduleFor(b).minutes ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
 }
 
@@ -290,7 +312,7 @@ const chooseSlot = (
   floor: number
 ): Span | undefined => {
   const due = p.deadline(a)
-  const windows = p.windowsFor(a)
+  const { windows } = p.scheduleFor(a)
   if (due < p.now) {
     // Overdue: the earliest legal time, moving flexible work aside.
     return earliest(floor, p.length(a), windows, s.occupied)
@@ -340,8 +362,12 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   }
   const chosen = chooseSlot(p, s, a, floor)
   if (!chosen) {
-    const evening = p.input.evening.has(a.id)
-    return { _tag: 'Unplaceable', reason: { _tag: 'NoSlot', evening } }
+    const { windows, names } = p.scheduleFor(a)
+    const reason: Reason =
+      windows.length === 0
+        ? { _tag: 'ScheduleConflict', schedules: names }
+        : { _tag: 'NoSlot', schedules: names }
+    return { _tag: 'Unplaceable', reason }
   }
   s.occupied.push(chosen)
   s.finish.set(a.id, chosen.end)
