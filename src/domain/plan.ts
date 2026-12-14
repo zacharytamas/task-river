@@ -2,6 +2,8 @@ import { DateTime, Option, Schema } from 'effect'
 
 import { cycleIds } from '#domain/cycles.ts'
 import { repair } from '#domain/repair.ts'
+import { planningHours, resolveSchedules } from '#domain/schedule.ts'
+import type { ScheduleCatalog, ResolvedSchedules } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { addDays, Interval, localDate, midnight, window } from '#domain/time.ts'
@@ -15,9 +17,7 @@ export const PLANNING_DAYS = 7
 export const DEFAULT_MINUTES = 5
 
 /** Where any block may go on `day`. */
-export const dayWindow = (day: LocalDate) => window(day, '06:00', '23:00')
-/** Where an evening-only block may go on `day`. */
-export const eveningWindow = (day: LocalDate) => window(day, '17:00', '23:00')
+export const dayWindow = (day: LocalDate) => window(day, ...planningHours)
 /** The local days the plan covers, starting today. */
 export const planningDays = (now: DateTime.Utc) => {
   const today = localDate(now)
@@ -40,13 +40,18 @@ export const Reason = Schema.TaggedUnion({
   UnreadableEstimate: {},
   Cycle: {},
   WaitsOn: { id: ActionId },
-  NoSlot: { evening: Schema.Boolean },
+  NoSlot: { schedules: Schema.Array(Schema.String) },
+  ScheduleConflict: { schedules: Schema.Array(Schema.String) },
 })
 export type Reason = typeof Reason.Type
 
 export const Placement = Schema.TaggedUnion({
   /** The block in progress. Never moved, even when it now breaks a rule. */
-  Active: { block: Interval, conflicts: Schema.Array(Conflict) },
+  Active: {
+    block: Interval,
+    conflicts: Schema.Array(Conflict),
+    scheduleNames: Schema.optionalKey(Schema.Array(Schema.String)),
+  },
   /** Keep this block in the next plan if it still fits. */
   Scheduled: { block: Interval },
   /** Recompute this block on the next run. */
@@ -62,7 +67,7 @@ export type Placement = typeof Placement.Type
 export interface PlanInput {
   readonly now: DateTime.Utc
   readonly actions: readonly Action[]
-  readonly evening: ReadonlySet<ActionId>
+  readonly schedules: ScheduleCatalog
   /** Commitments the plan must not overlap. */
   readonly busy: readonly Interval[]
   /** Blocks carried forward from the previous plan, by action. */
@@ -132,7 +137,7 @@ interface Planner {
   readonly now: number
   readonly stabilityEnd: number
   readonly planningEnd: number
-  readonly windowsFor: (a: Action) => Span[]
+  readonly scheduleFor: ResolvedSchedules['scheduleFor']
   readonly length: (a: Action) => number
 }
 
@@ -177,12 +182,15 @@ const deadlines = (
   return deadline
 }
 
-const makePlanner = (input: PlanInput): Planner => {
+export const resolveWeek = (input: PlanInput) =>
+  resolveSchedules(input.schedules, input.actions, planningDays(input.now))
+
+const makePlanner = (
+  input: PlanInput,
+  { scheduleFor }: ResolvedSchedules
+): Planner => {
   const rawNow = ms(input.now)
   const today = localDate(input.now)
-  const days = planningDays(input.now)
-  const dayWindows = days.map((d) => span(dayWindow(d)))
-  const eveningWindows = days.map((d) => span(eveningWindow(d)))
   const length = (a: Action) => {
     const { estimatedMinutes: e } = a
     // These pass on their deadline without reserving time of their own.
@@ -197,7 +205,7 @@ const makePlanner = (input: PlanInput): Planner => {
     now: Math.ceil(rawNow / MINUTE) * MINUTE,
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
-    windowsFor: (a) => (input.evening.has(a.id) ? eveningWindows : dayWindows),
+    scheduleFor,
     length,
   }
 }
@@ -206,7 +214,7 @@ const activeConflicts = (p: Planner, a: Action, b: Span) => {
   const checks: [Conflict, boolean][] = [
     ['overlapsCommitment', p.input.busy.some((i) => overlaps(span(i), b))],
     ['estimateChanged', b.end - b.start !== p.length(a)],
-    ['outsideWindow', !p.windowsFor(a).some((w) => within(b, w))],
+    ['outsideWindow', !p.scheduleFor(a).windows.some((w) => within(b, w))],
     [
       'beforeDefer',
       Option.exists(a.effectiveDeferDate, (t) => ms(t) > b.start),
@@ -226,18 +234,33 @@ const markActive = (p: Planner, s: State) => {
     const b = span(block)
     if (b.start <= p.rawNow && p.rawNow < b.end) {
       const conflicts = activeConflicts(p, a, b)
-      s.result.set(a.id, { _tag: 'Active', block, conflicts })
+      s.result.set(a.id, {
+        _tag: 'Active',
+        block,
+        conflicts,
+        ...(conflicts.includes('outsideWindow')
+          ? { scheduleNames: p.scheduleFor(a).names }
+          : {}),
+      })
       s.finish.set(a.id, b.end)
       s.occupied.push(b)
     }
   }
 }
 
-const markHolds = (p: Planner, s: State) => {
+const markUnavailable = (p: Planner, s: State) => {
   for (const a of p.input.actions) {
-    const reason = s.result.has(a.id) ? undefined : holdReason(a)
+    if (s.result.has(a.id)) {
+      continue
+    }
+    const reason = holdReason(a)
     if (reason) {
       s.result.set(a.id, { _tag: 'Unplaceable', reason })
+    } else if (a.kind === 'action' && p.scheduleFor(a).conflict) {
+      s.result.set(a.id, {
+        _tag: 'Unplaceable',
+        reason: { _tag: 'ScheduleConflict', schedules: p.scheduleFor(a).names },
+      })
     }
   }
 }
@@ -258,7 +281,7 @@ const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
       b.start < p.stabilityEnd &&
       b.end - b.start === p.length(a) &&
       b.start >= Math.max(p.now, release(p, a)) &&
-      p.windowsFor(a).some((w) => within(b, w)) &&
+      p.scheduleFor(a).windows.some((w) => within(b, w)) &&
       !s.occupied.some((o) => overlaps(o, b))
     ) {
       blocks.set(a.id, b)
@@ -273,13 +296,12 @@ type Prioritized = Planner & {
   readonly held: ReadonlyMap<ActionId, Span>
 }
 
-/** Earliest deadline first, then evening-only work, then source order. */
+/** Earliest deadline first, then fewer allowed minutes, then source order. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
-  const evening = (a: Action) => Number(p.input.evening.has(a.id))
   return (a: Action, b: Action) =>
     p.deadline(a) - p.deadline(b) ||
-    evening(b) - evening(a) ||
+    p.scheduleFor(a).minutes - p.scheduleFor(b).minutes ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
 }
 
@@ -290,7 +312,7 @@ const chooseSlot = (
   floor: number
 ): Span | undefined => {
   const due = p.deadline(a)
-  const windows = p.windowsFor(a)
+  const { windows } = p.scheduleFor(a)
   if (due < p.now) {
     // Overdue: the earliest legal time, moving flexible work aside.
     return earliest(floor, p.length(a), windows, s.occupied)
@@ -340,8 +362,10 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   }
   const chosen = chooseSlot(p, s, a, floor)
   if (!chosen) {
-    const evening = p.input.evening.has(a.id)
-    return { _tag: 'Unplaceable', reason: { _tag: 'NoSlot', evening } }
+    return {
+      _tag: 'Unplaceable',
+      reason: { _tag: 'NoSlot', schedules: p.scheduleFor(a).names },
+    }
   }
   s.occupied.push(chosen)
   s.finish.set(a.id, chosen.end)
@@ -416,15 +440,18 @@ const placeWithReservations = (
   }
 }
 
-export const plan = (input: PlanInput): Map<ActionId, Placement> => {
-  const p = makePlanner(input)
+export const plan = (
+  input: PlanInput,
+  resolved = resolveWeek(input)
+): Map<ActionId, Placement> => {
+  const p = makePlanner(input, resolved)
   const fixed: State = {
     result: new Map(),
     finish: new Map(),
     occupied: input.busy.map(span),
   }
   markActive(p, fixed)
-  markHolds(p, fixed)
+  markUnavailable(p, fixed)
   const remaining = input.actions.filter((a) => !fixed.result.has(a.id))
   const cyclic = new Set(cycleIds(input.actions))
   // Active and held actions can break a cycle for placement.

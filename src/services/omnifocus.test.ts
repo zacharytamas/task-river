@@ -1,10 +1,13 @@
+import '#services/schedule-fixture.ts'
 import { DateTime, Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { id, MONDAY_8AM } from '#domain/fixtures.ts'
+import type { Action } from '#domain/task.ts'
 import { Executor } from '#services/executor.ts'
 import { fakeExecutor, scriptedExecutor } from '#services/fixtures.ts'
 import { omniFocus } from '#services/omnifocus.ts'
+import type { TagSchedules } from '#services/omnifocus.ts'
 import { TaskSource, TaskCompletion } from '#services/tasks.ts'
 
 const task = (name: string) => ({
@@ -23,11 +26,22 @@ const held = (name: string, reason: string) => ({
   availability: { blocked: true, reasons: [reason] },
 })
 
-const readWith = (result: unknown) =>
+const readWith = (result: unknown, schedules?: TagSchedules) =>
   Effect.gen(function* read() {
     const omnifocus = yield* TaskSource
     return yield* omnifocus.read
-  }).pipe(Effect.provide(omniFocus(fakeExecutor(result)).reader))
+  }).pipe(
+    Effect.provide(omniFocus(fakeExecutor(result), 'local', schedules).reader)
+  )
+
+/** A per-tag lookup result that lists every match. */
+const ids = (...names: string[]) => ({
+  tasks: names.map((name) => ({ id: name })),
+  omitted: 0,
+})
+
+const assigned = (snapshot: { actions: readonly Action[] }) =>
+  snapshot.actions.map((a) => [a.id, a.scheduleIds])
 
 describe('OmniFocus', () => {
   it('reports an Executor outage without exposing transport details', async () => {
@@ -50,7 +64,7 @@ describe('OmniFocus', () => {
       Effect.flip(
         readWith({
           snapshot: { tasks: [{ ...task('a'), kind: 'private' }] },
-          evening: { tasks: [], omitted: 0 },
+          tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
         })
       )
     )
@@ -58,46 +72,143 @@ describe('OmniFocus', () => {
     expect(error.message).not.toContain('private')
   })
 
-  it('keeps only evening matches in the remaining backlog', async () => {
+  it('keeps only tagged matches in the remaining backlog', async () => {
     const backlog = await Effect.runPromise(
       readWith({
         snapshot: { tasks: [task('a'), task('b')] },
-        evening: { tasks: [{ id: 'finished' }, { id: 'b' }], omitted: 0 },
+        tagged: {
+          fgwMbsDcY56: { tasks: [{ id: 'finished' }, { id: 'b' }], omitted: 0 },
+        },
       })
     )
-    expect(backlog.actions.map((a) => a.id)).toStrictEqual(['a', 'b'])
-    expect([...backlog.evening]).toStrictEqual(['b'])
+    expect(assigned(backlog)).toStrictEqual([
+      ['a', []],
+      ['b', ['evening']],
+    ])
   })
 
-  it('matches direct and nested evening tags once, in snapshot order', async () => {
+  it('resolves nested mapped tags once and agrees with per-tag lookups', async () => {
     const root = 'fgwMbsDcY56'
+    const schedules = {
+      [root]: 'evening',
+      hyg: 'hygiene',
+      am: 'morning',
+      pm: 'bedtime',
+    }
     const tags = [
       { id: 'deep', parentId: 'child' },
       { id: 'child', parentId: root },
       { id: root, parentId: 'slot' },
       { id: 'sibling', parentId: 'slot' },
       { id: 'slot', parentId: null },
+      { id: 'teeth', parentId: 'hyg' },
+      { id: 'hyg', parentId: null },
+      { id: 'am', parentId: null },
+      { id: 'pm', parentId: null },
     ]
     const tasks = [
       { ...task('first'), tagIds: ['deep', root] },
       { ...task('second'), tagIds: ['sibling'] },
       { ...task('third'), tagIds: ['deep'] },
       { ...task('fourth'), tagIds: [root] },
+      { ...task('brush'), tagIds: ['teeth', 'am', 'hyg'] },
     ]
     const current = await Effect.runPromise(
-      readWith({ snapshot: { tags, tasks } })
+      readWith({ snapshot: { tags, tasks } }, schedules)
     )
+    const scripts: string[] = []
     const previous = await Effect.runPromise(
-      readWith({
-        snapshot: { tasks },
-        evening: {
-          tasks: [{ id: 'first' }, { id: 'third' }, { id: 'fourth' }],
-          omitted: 0,
-        },
-      })
+      TaskSource.use((source) => source.read).pipe(
+        Effect.provide(
+          omniFocus(
+            scriptedExecutor((script) => {
+              scripts.push(script)
+              return {
+                snapshot: { tasks },
+                tagged: {
+                  [root]: ids('first', 'third', 'fourth'),
+                  hyg: ids('brush'),
+                  am: ids('brush'),
+                  pm: ids(),
+                },
+              }
+            }),
+            'local',
+            schedules
+          ).reader
+        )
+      )
     )
-    expect([...current.evening]).toStrictEqual(['first', 'third', 'fourth'])
+    expect(assigned(current)).toStrictEqual([
+      ['first', ['evening']],
+      ['second', []],
+      ['third', ['evening']],
+      ['fourth', ['evening']],
+      ['brush', ['hygiene', 'morning']],
+    ])
     expect(current).toStrictEqual(previous)
+    expect(scripts[0]).toContain(JSON.stringify(Object.keys(schedules)))
+  })
+
+  it.each([
+    [{ tasks: [] }, { fgwMbsDcY56: 'evening', hyg: 'hygiene' }],
+    [
+      { tasks: [], tags: [{ id: 'fgwMbsDcY56', parentId: null }] },
+      { fgwMbsDcY56: 'evening', hyg: 'hygiene' },
+    ],
+  ])(
+    'refuses a read that omits a configured tag (%#)',
+    async (snapshot, schedules) => {
+      const error = await Effect.runPromise(
+        Effect.flip(
+          readWith(
+            { snapshot, tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } } },
+            schedules
+          )
+        )
+      )
+      expect(error._tag).toBe('TaskReadError')
+    }
+  )
+
+  it('refuses an unknown schedule in the mapping before reading, even when no task uses it', async () => {
+    const scripts: string[] = []
+    const error = await Effect.runPromise(
+      TaskSource.use((source) => source.read).pipe(
+        Effect.provide(
+          omniFocus(
+            scriptedExecutor((script) => {
+              scripts.push(script)
+              return { snapshot: { tasks: [task('a')], tags: [] } }
+            }),
+            'local',
+            { unused: 'lunch' }
+          ).reader
+        ),
+        Effect.flip
+      )
+    )
+    expect(error._tag).toBe('TaskReadError')
+    expect(scripts).toHaveLength(0)
+  })
+
+  it('rejects a blank tag ID instead of issuing an unrestricted lookup', async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(
+        readWith(
+          { snapshot: { tasks: [] }, tagged: { ' ': ids() } },
+          { ' ': 'evening' }
+        )
+      )
+    )
+    expect(error.message).toContain('Invalid OmniFocus schedule mapping')
+  })
+
+  it('reads with no configured tags and assigns no schedules', async () => {
+    const backlog = await Effect.runPromise(
+      readWith({ snapshot: { tasks: [task('a')] }, tagged: {} }, {})
+    )
+    expect(assigned(backlog)).toStrictEqual([['a', []]])
   })
 
   it.each([
@@ -127,7 +238,12 @@ describe('OmniFocus', () => {
     { tasks: [], tags: [{ id: 'fgwMbsDcY56', parentId: 'missing' }] },
   ])('rejects incomplete or ambiguous snapshots (%#)', async (snapshot) => {
     const error = await Effect.runPromise(
-      Effect.flip(readWith({ snapshot, evening: { tasks: [], omitted: 0 } }))
+      Effect.flip(
+        readWith({
+          snapshot,
+          tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
+        })
+      )
     )
     expect(error._tag).toBe('TaskReadError')
   })
@@ -148,7 +264,7 @@ describe('OmniFocus', () => {
             },
           ],
         },
-        evening: { tasks: [], omitted: 0 },
+        tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
       })
     )
     expect(result.actions.map((t) => t.hold)).toStrictEqual([
@@ -161,11 +277,11 @@ describe('OmniFocus', () => {
     ])
   })
 
-  it('refuses an evening list that left matches out', async () => {
+  it('refuses a tag lookup that left matches out', async () => {
     const error = await Effect.runPromise(
       readWith({
         snapshot: { tasks: [task('a')] },
-        evening: { tasks: [], omitted: 2 },
+        tagged: { fgwMbsDcY56: { tasks: [], omitted: 2 } },
       }).pipe(Effect.flip)
     )
     expect(error._tag).toBe('TaskReadError')
@@ -286,7 +402,7 @@ describe('completing in OmniFocus', () => {
                 },
               ],
             },
-            evening: { tasks: [], omitted: 0 },
+            tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
           }
         }
         return script.includes('find_tasks') ? ordinary : completed
@@ -337,7 +453,7 @@ const guarded = (
           snapshot: {
             tasks: [{ ...task('bank'), repeat, completionToken: token }],
           },
-          evening: { tasks: [], omitted: 0 },
+          tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
         }
       }
       return result
@@ -366,7 +482,7 @@ describe('Swiss conditional completion', () => {
             { ...task('two'), repeat: null },
           ],
         },
-        evening: { tasks: [], omitted: 0 },
+        tagged: { fgwMbsDcY56: { tasks: [], omitted: 0 } },
       })
     )
     expect([...result.proofs.keys()]).toStrictEqual(['one'])

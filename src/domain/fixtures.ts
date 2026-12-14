@@ -3,10 +3,12 @@ import { DateTime, Option } from 'effect'
 
 import { DEFAULT_MINUTES } from '#domain/plan.ts'
 import type { Placement, PlanInput } from '#domain/plan.ts'
+import { scheduleCatalog } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { wallClock, zone } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
+import cases from '#schedule-cases.json'
 
 /** A New York wall-clock time, e.g. `at('2026-12-14T08:00')`. */
 export const at = (wall: string) =>
@@ -36,17 +38,20 @@ export const action = (
         : { _tag: 'Explicit', minutes },
     effectiveDeferDate: Option.none(),
     effectiveDueDate: Option.none(),
+    scheduleIds: [],
     predecessorIds: [],
     hold: null,
     ...rest,
   }
 }
 
+const schedules = scheduleCatalog(cases.schedules)
+
 /** A plan input with an empty calendar and the five-minute default. */
 export const planInput = (
   input: Partial<PlanInput> & Pick<PlanInput, 'now' | 'actions'>
 ): PlanInput => ({
-  evening: new Set(),
+  schedules,
   busy: [],
   savedBlocks: new Map(),
   defaultMinutes: DEFAULT_MINUTES,

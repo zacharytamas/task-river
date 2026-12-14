@@ -155,9 +155,8 @@ describe('evening-only work', () => {
   it('skips a too-short evening opening and leaves the afternoon free', () => {
     const result = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('e')]),
       busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
-      actions: [action('e', { minutes: 30 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 30 })],
     })
     expect(show(result.get(id('e')))).toStrictEqual({
       _tag: 'Scheduled',
@@ -168,9 +167,11 @@ describe('evening-only work', () => {
   it('has no daytime fallback, even when overdue', () => {
     const result = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('e')]),
       actions: [
-        action('e', { effectiveDueDate: Option.some(at('2026-12-13T12:00')) }),
+        action('e', {
+          scheduleIds: ['evening'],
+          effectiveDueDate: Option.some(at('2026-12-13T12:00')),
+        }),
       ],
     })
     expect(show(result.get(id('e')))).toStrictEqual({
@@ -182,8 +183,7 @@ describe('evening-only work', () => {
   it('fits a six-hour task exactly into a weekend evening', () => {
     const result = run({
       now: at('2026-12-19T12:00'),
-      evening: new Set([id('e')]),
-      actions: [action('e', { minutes: 6 * 60 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 6 * 60 })],
     })
     expect(show(result.get(id('e')))).toStrictEqual({
       _tag: 'Scheduled',
@@ -194,12 +194,11 @@ describe('evening-only work', () => {
   it('reports when no evening in the window can hold it', () => {
     const result = run({
       now: MONDAY_8AM,
-      evening: new Set([id('e')]),
-      actions: [action('e', { minutes: 6 * 60 + 1 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 6 * 60 + 1 })],
     })
     expect(result.get(id('e'))).toStrictEqual({
       _tag: 'Unplaceable',
-      reason: { _tag: 'NoSlot', evening: true },
+      reason: { _tag: 'NoSlot', schedules: ['Evening'] },
     })
   })
 })
@@ -389,10 +388,10 @@ describe('deadlines', () => {
     (due, feed, clean) => {
       const result = run({
         now: MONDAY_8AM,
-        evening: new Set([id('clean'), id('feed')]),
         actions: [
-          action('clean', { minutes: 5 }),
+          action('clean', { scheduleIds: ['evening'], minutes: 5 }),
           action('feed', {
+            scheduleIds: ['evening'],
             minutes: 10,
             effectiveDeferDate: Option.some(at('2026-12-14T16:45')),
             effectiveDueDate: Option.some(at(`2026-12-14T${due}`)),
@@ -585,7 +584,7 @@ describe('saved reservations', () => {
       'too early for its predecessor',
       action('saved', { minutes: 60, predecessorIds: [id('prep')] }),
     ],
-    ['evening', action('saved', { minutes: 60 })],
+    ['evening', action('saved', { minutes: 60, scheduleIds: ['evening'] })],
     ['busy', action('saved', { minutes: 60 })],
   ] as const)(
     'releases a reservation that is %s before placing other work',
@@ -601,7 +600,6 @@ describe('saved reservations', () => {
           action('prep', { minutes: 45 }),
         ],
         savedBlocks: new Map([[id('saved'), slot]]),
-        evening: new Set(why === 'evening' ? [id('saved')] : []),
         busy:
           why === 'busy' ? [span('2026-12-14T09:00', '2026-12-14T10:00')] : [],
       })

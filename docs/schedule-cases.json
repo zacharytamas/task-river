@@ -1,0 +1,96 @@
+{
+  "day": ["06:00", "23:00"],
+  "schedules": {
+    "evening": { "name": "Evening", "ranges": [["17:00", "23:00"]] },
+    "morning": { "name": "Morning", "ranges": [["06:00", "12:00"]] },
+    "bedtime": { "name": "Bedtime", "ranges": [["21:00", "23:00"]] },
+    "hygiene": {
+      "name": "Hygiene",
+      "ranges": [
+        ["06:00", "07:00"],
+        ["21:00", "23:00"]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "Unassigned work can use the afternoon",
+      "now": "14:00",
+      "tasks": [{ "id": "read", "minutes": 15, "scheduleIds": [] }],
+      "starts": { "read": "14:00" }
+    },
+    {
+      "name": "Evening preserves the existing restriction",
+      "now": "14:00",
+      "tasks": [{ "id": "read", "minutes": 15, "scheduleIds": ["evening"] }],
+      "starts": { "read": "17:00" }
+    },
+    {
+      "name": "A task can finish exactly at the morning boundary",
+      "now": "06:30",
+      "tasks": [{ "id": "shower", "minutes": 30, "scheduleIds": ["hygiene"] }],
+      "starts": { "shower": "06:30" }
+    },
+    {
+      "name": "A task cannot span the gap between ranges",
+      "now": "06:45",
+      "tasks": [{ "id": "shower", "minutes": 30, "scheduleIds": ["hygiene"] }],
+      "starts": { "shower": "21:00" }
+    },
+    {
+      "name": "Morning brushing cannot move to bedtime",
+      "now": "07:00",
+      "tasks": [
+        {
+          "id": "brush-am",
+          "minutes": 5,
+          "scheduleIds": ["hygiene", "morning"]
+        }
+      ],
+      "starts": { "brush-am": "tomorrow 06:00" }
+    },
+    {
+      "name": "Bedtime brushing cannot move to the morning",
+      "now": "06:00",
+      "tasks": [
+        {
+          "id": "brush-pm",
+          "minutes": 5,
+          "scheduleIds": ["bedtime", "hygiene"]
+        }
+      ],
+      "starts": { "brush-pm": "21:00" }
+    },
+    {
+      "name": "Protect the last morning opening even when flexible work comes first",
+      "now": "06:55",
+      "tasks": [
+        { "id": "trim-nails", "minutes": 5, "scheduleIds": ["hygiene"] },
+        {
+          "id": "brush-am",
+          "minutes": 5,
+          "scheduleIds": ["morning", "hygiene"]
+        }
+      ],
+      "starts": { "brush-am": "06:55", "trim-nails": "21:00" }
+    },
+    {
+      "name": "Disjoint schedules conflict even on an empty calendar",
+      "now": "06:00",
+      "tasks": [
+        { "id": "read", "minutes": 5, "scheduleIds": ["morning", "bedtime"] }
+      ],
+      "starts": {},
+      "conflicts": { "read": ["morning", "bedtime"] }
+    },
+    {
+      "name": "A task longer than every range has no slot",
+      "now": "06:00",
+      "tasks": [
+        { "id": "long-task", "minutes": 125, "scheduleIds": ["hygiene"] }
+      ],
+      "starts": {},
+      "noSlot": ["long-task"]
+    }
+  ]
+}

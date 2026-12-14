@@ -41,13 +41,13 @@ export const fragmented = planInput({
 const chores = Array.from({ length: 8 }, (_, i) =>
   action(`chore-${i}`, {
     minutes: 30,
+    scheduleIds: ['evening'],
     effectiveDueDate: Option.some(after(900)),
   })
 )
 export const evening = planInput({
   now: MONDAY_8AM,
   actions: chores,
-  evening: new Set(chores.map((a) => a.id)),
   busy: [slot(600, 780)],
 })
 
@@ -73,20 +73,18 @@ export const generatedWeek = (seed: number, size = 24): PlanInput => {
     state = (state * 48_271) % 2_147_483_647
     return Math.floor((state / 2_147_483_647) * limit)
   }
-  const restricted = new Set<ActionId>()
   const savedBlocks = new Map<ActionId, Interval>()
   const actions = Array.from({ length: size }, (_, i) => {
     const name = `task-${i}`
     const minutes = 5 * (1 + pick(12))
     const missing = pick(4) === 0
-    if (pick(4) === 0) {
-      restricted.add(id(name))
-    }
+    const scheduleIds = pick(4) === 0 ? ['evening'] : []
     if (i < 14 && pick(2) === 0) {
       const start = (i + 1) * 60
       savedBlocks.set(id(name), slot(start, start + (missing ? 5 : minutes)))
     }
     return action(name, {
+      scheduleIds,
       ...(missing ? {} : { minutes }),
       predecessorIds: i > 0 && pick(3) === 0 ? [id(`task-${pick(i)}`)] : [],
       hold: pick(20) === 0 ? 'OnHold' : null,
@@ -105,6 +103,5 @@ export const generatedWeek = (seed: number, size = 24): PlanInput => {
     actions,
     busy,
     savedBlocks,
-    evening: restricted,
   })
 }

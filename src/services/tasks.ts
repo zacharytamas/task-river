@@ -62,7 +62,7 @@ export const snapshot = (value: TaskSnapshot) => {
   if (
     ids.size !== value.actions.length ||
     value.actions.some((a) => a.predecessorIds.some((id) => !ids.has(id))) ||
-    [...value.evening, ...value.proofs.keys()].some((id) => !ids.has(id))
+    [...value.proofs.keys()].some((id) => !ids.has(id))
   ) {
     return Effect.fail(
       new TaskReadError({

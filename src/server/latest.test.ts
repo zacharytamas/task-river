@@ -462,6 +462,14 @@ describe('completing a planned action', () => {
           ...saved,
           signal: 'SLIPPING',
           headline: 'Call the bank will be late.',
+          problems: [
+            {
+              id: block.id,
+              title: block.title,
+              reason: 'OutsideWindow',
+              schedules: ['Evening'],
+            },
+          ],
         })
         const store = {
           scope: 'test',
@@ -498,6 +506,7 @@ describe('completing a planned action', () => {
       refreshing: true,
       agenda: { signal: 'PENDING', blocks: [] },
     })
+    expect(result.during.agenda.problems).toStrictEqual([])
     expect(result.during.agenda.headline).not.toContain(block.title)
     expect(result.after.agenda.signal).toBe('ROOM')
   })

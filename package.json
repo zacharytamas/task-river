@@ -4,6 +4,9 @@
   "type": "module",
   "imports": {
     "#/*": null,
+    "#schedules.json": "./schedules.json",
+    "#omnifocus-schedules.json": "./omnifocus-schedules.json",
+    "#schedule-cases.json": "./docs/schedule-cases.json",
     "#*.ts": "./src/*.ts",
     "#dist/server/index.js": "./dist/server/index.js"
   },

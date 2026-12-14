@@ -2,6 +2,7 @@
 import { mdiSprout } from '@mdi/js'
 import type { Html } from 'effect/ui/html'
 
+import { problemText } from '#agenda.ts'
 import type { Agenda, Latest } from '#agenda.ts'
 import { clock } from '#report.ts'
 import { Icon } from '#ui/components/icon.ts'
@@ -19,6 +20,7 @@ export const WeekHeader = <M>(
 ) => {
   const freshness = `Updated ${clock(agenda.now)}${refreshing ? ', checking for changes…' : ''}`
   const prefix = `${agenda.signal}: `
+  const problems = agenda.problems ?? []
   return h.header(
     h.div
       .class('flex items-baseline justify-between gap-4')
@@ -54,6 +56,18 @@ export const WeekHeader = <M>(
             ]
           : agenda.headline
       ),
+    problems.length === 0
+      ? null
+      : h.ul
+          .class(
+            'mt-2 flex flex-col gap-1 rounded-2xl border border-amber-600/40 bg-tight px-3.5 py-3 text-sm wrap-anywhere shadow-paper'
+          )
+          .attr('aria-label', 'Scheduling problems')
+          .children(
+            problems.map((p) =>
+              h.li.key(p.id).children(`"${p.title}": ${problemText(p)}`)
+            )
+          ),
     problem === null
       ? null
       : h.p.attr('role', 'alert').children(`Could not refresh: ${problem}`)

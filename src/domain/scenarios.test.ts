@@ -10,13 +10,7 @@ import {
   show,
   span,
 } from '#domain/fixtures.ts'
-import {
-  dayWindow,
-  eveningWindow,
-  onStep,
-  plan,
-  planningDays,
-} from '#domain/plan.ts'
+import { dayWindow, onStep, plan, planningDays } from '#domain/plan.ts'
 import { assess } from '#domain/pressure.ts'
 import {
   backlog,
@@ -26,7 +20,7 @@ import {
   fragmented,
   generatedWeek,
 } from '#domain/scenarios.ts'
-import { byStart, localDate } from '#domain/time.ts'
+import { byStart, localDate, window as clockWindow } from '#domain/time.ts'
 
 const ms = DateTime.toEpochMillis
 describe('whole-plan deadline repair', () => {
@@ -58,6 +52,30 @@ describe('whole-plan deadline repair', () => {
       block: '2026-12-14T09:30–10:00',
     })
   })
+
+  it.each([11, 12, 13])(
+    'preserves repair attempts with %i impossible schedule combinations',
+    (count) => {
+      const conflicts = Array.from({ length: count }, (_, i) =>
+        action(`conflict-${i}`, {
+          scheduleIds: ['morning', 'bedtime'],
+          minutes: 5,
+          effectiveDueDate: Option.some(at('2026-12-14T08:10')),
+        })
+      )
+      const input = {
+        ...fragmented,
+        actions: [...conflicts, ...fragmented.actions],
+      }
+      const placements = plan(input)
+      expect(show(placements.get(id('submit')))).toMatchObject({
+        block: '2026-12-14T08:50–09:00',
+      })
+      expect(assess(input, placements).misses.map((m) => m.id)).toStrictEqual(
+        conflicts.map((a) => a.id)
+      )
+    }
+  )
 
   it('reduces unavoidable lateness without hiding the miss', () => {
     const input = {
@@ -216,8 +234,8 @@ describe('generated weeks', () => {
         }
         const { start, end } = placement.block
         const day = localDate(start)
-        const window = input.evening.has(task.id)
-          ? eveningWindow(day)
+        const window = task.scheduleIds.includes('evening')
+          ? clockWindow(day, '17:00', '23:00')
           : dayWindow(day)
         const length =
           task.estimatedMinutes._tag === 'Explicit'

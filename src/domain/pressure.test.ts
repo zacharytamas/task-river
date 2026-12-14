@@ -26,7 +26,7 @@ describe('the signal', () => {
     expect(pressure.signal).toBe('ROOM')
     expect(pressure.windows[0]).toStrictEqual({
       day: '2026-12-14',
-      window: 'day',
+      window: 'Daytime',
       freeMinutes: 870,
       largestMinutes: 870,
       blocks: 1,
@@ -38,9 +38,14 @@ describe('the signal', () => {
   it('is SLIPPING and names the miss when the plan finishes late', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('e')]),
       busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
-      actions: [action('e', { minutes: 30, ...due('2026-12-14T23:00') })],
+      actions: [
+        action('e', {
+          scheduleIds: ['evening'],
+          minutes: 30,
+          ...due('2026-12-14T23:00'),
+        }),
+      ],
     })
     expect(pressure.signal).toBe('SLIPPING')
     expect(pressure.misses).toStrictEqual([
@@ -97,9 +102,8 @@ describe('the signal', () => {
   it('is TIGHT when a window with work in it is nearly full', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('e')]),
       busy: [span('2026-12-14T17:30', '2026-12-14T23:00')],
-      actions: [action('e', { minutes: 30 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 30 })],
     })
     expect(pressure.signal).toBe('TIGHT')
   })
@@ -107,8 +111,7 @@ describe('the signal', () => {
   it('is TIGHT when a task has no slot, even without a deadline', () => {
     const pressure = run({
       now: MONDAY_8AM,
-      evening: new Set([id('e')]),
-      actions: [action('e', { minutes: 6 * 60 + 1 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 6 * 60 + 1 })],
     })
     expect(pressure.signal).toBe('TIGHT')
     expect(pressure.noSlot).toStrictEqual([id('e')])
@@ -119,13 +122,12 @@ describe('windows', () => {
   it('reports the evening on its own, so free time at noon cannot hide a full evening', () => {
     const pressure = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('e')]),
       busy: [span('2026-12-14T17:30', '2026-12-14T23:00')],
-      actions: [action('e', { minutes: 30 })],
+      actions: [action('e', { scheduleIds: ['evening'], minutes: 30 })],
     })
     const [day, evening] = pressure.windows
     expect([day?.window, day?.freeMinutes, day?.tight]).toStrictEqual([
-      'day',
+      'Daytime',
       300,
       false,
     ])
@@ -133,7 +135,7 @@ describe('windows', () => {
       evening?.window,
       evening?.freeMinutes,
       evening?.tight,
-    ]).toStrictEqual(['evening', 0, true])
+    ]).toStrictEqual(['Evening', 0, true])
   })
 
   it('separates total free time from the largest opening and ignores slivers', () => {
@@ -153,10 +155,13 @@ describe('windows', () => {
   })
 
   it('drops windows that are already over', () => {
-    const pressure = run({ now: at('2026-12-14T23:30'), actions: [] })
+    const pressure = run({
+      now: at('2026-12-14T23:30'),
+      actions: [action('e', { scheduleIds: ['evening'] })],
+    })
     expect(pressure.windows.map((w) => [w.day, w.window])).toStrictEqual([
-      ['2026-12-15', 'day'],
-      ['2026-12-15', 'evening'],
+      ['2026-12-15', 'Daytime'],
+      ['2026-12-15', 'Evening'],
     ])
   })
 })

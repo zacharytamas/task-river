@@ -41,10 +41,10 @@ describe(report, () => {
   it('leads with SLIPPING and names the task, its due time, and its planned finish', () => {
     const lines = run({
       now: at('2026-12-14T12:00'),
-      evening: new Set([id('Read')]),
       busy: [span('2026-12-14T17:00', '2026-12-14T22:40')],
       actions: [
         action('Read', {
+          scheduleIds: ['evening'],
           minutes: 30,
           effectiveDueDate: Option.some(at('2026-12-14T23:00')),
         }),

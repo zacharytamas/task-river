@@ -1,0 +1,21 @@
+{
+  "evening": {
+    "name": "Evening",
+    "ranges": [["17:00", "23:00"]]
+  },
+  "morning": {
+    "name": "Morning",
+    "ranges": [["06:00", "12:00"]]
+  },
+  "bedtime": {
+    "name": "Bedtime",
+    "ranges": [["21:00", "23:00"]]
+  },
+  "hygiene": {
+    "name": "Hygiene",
+    "ranges": [
+      ["06:00", "07:00"],
+      ["21:00", "23:00"]
+    ]
+  }
+}
