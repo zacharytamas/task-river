@@ -106,6 +106,11 @@ describe('planning after an early finish', () => {
     expect(text).toContain('In progress\n  Mon 08:02–08:12  next')
   })
 
+  it('counts an immediate start in the longer-estimate scenario', () => {
+    const result = assess({ ...input, actions: [action('short')] })
+    expect(result.scenario.unestimated).toBe(1)
+  })
+
   it('ignores the opening after its original end', () => {
     const result = plan({ ...input, releasedUntil: now })
     expect(result.get(next.id)).toMatchObject({ block: booking })
