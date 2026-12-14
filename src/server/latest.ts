@@ -64,7 +64,7 @@ const issue = (agenda: SavedPlan, previous?: IssuedPlan): IssuedPlan => {
 
 const publicPlan = (
   { agenda, revision, rowRevisions }: IssuedPlan,
-  external: TaskCompletion['Service']['external']
+  link: TaskCompletion['Service']['link']
 ) => ({
   revision,
   agenda: {
@@ -72,11 +72,11 @@ const publicPlan = (
     blocks: agenda.blocks.map((saved) => {
       const { proof: _proof, ...block } = saved
       const completionRevision = rowRevisions.get(saved.id)
-      if (completionRevision) {
-        return { ...block, completionRevision }
+      return {
+        ...block,
+        ...link?.(saved),
+        ...(completionRevision ? { completionRevision } : {}),
       }
-      const link = external?.(saved)
-      return link ? { ...block, external: link } : block
     }),
   },
 })
@@ -91,7 +91,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
   ) => Effect.Effect<SavedPlan, RefreshFailed>,
   store: PlanStore['Service'],
   write: TaskCompletion['Service']['complete'],
-  external?: TaskCompletion['Service']['external']
+  link?: TaskCompletion['Service']['link']
 ) {
   const scope = cacheKey(store.scope)
   const cache = yield* Ref.make((yield* store.load).pipe(Option.map(issue)))
@@ -172,7 +172,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     if (Option.isNone(current)) {
       return {
         scope,
-        ...publicPlan(yield* first, external),
+        ...publicPlan(yield* first, link),
         refreshing: false,
         problem: null,
       }
@@ -190,7 +190,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
     }
     return {
       scope,
-      ...publicPlan(current.value, external),
+      ...publicPlan(current.value, link),
       refreshing: Option.isSome(yield* FiberHandle.get(background)),
       problem: failed?.error.message ?? null,
     }
@@ -265,7 +265,7 @@ export class LatestAgenda extends Context.Service<
           ),
         store,
         writer.complete,
-        writer.external
+        writer.link
       )
     })
   )

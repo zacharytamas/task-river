@@ -35,6 +35,7 @@
 
   #app {
     @apply mx-auto max-w-2xl;
+    container-type: inline-size;
   }
 
   [role='alert'] {
@@ -66,6 +67,37 @@
 
   .task-row {
     @apply border-line/70;
+  }
+
+  .task-row:has(> .task-menu-trigger) {
+    grid-template-columns: 2.25rem 3.75rem minmax(0, 1fr) 2.75rem;
+  }
+
+  @container (width < 21rem) {
+    .task-row:has(> .task-menu-trigger) {
+      grid-template-columns: 2.25rem repeat(2, minmax(0, 1fr)) 2.75rem;
+
+      summary > span {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+
+  /* Without anchor positioning the popover stays centred in the viewport. */
+  .task-menu {
+    @apply border-line bg-paper text-foreground shadow-paper m-auto rounded-xl border p-1;
+    min-width: min(12rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+  }
+
+  @supports (position-area: block-end) {
+    .task-menu {
+      inset: auto;
+      margin: 0.25rem 0;
+      position-area: block-end span-inline-start;
+      justify-self: end;
+      position-try-fallbacks: flip-block, --center-task-menu;
+    }
   }
 
   .task-row summary::-webkit-details-marker {
@@ -114,4 +146,11 @@
     background: light-dark(#ffedc9, #513c19);
     color: light-dark(#835116, #ffda92);
   }
+}
+
+@position-try --center-task-menu {
+  position-area: none;
+  inset: 0;
+  margin: auto;
+  justify-self: center;
 }

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { Context, Data, Effect, Layer } from 'effect'
 
-import type { TaskOccurrence, TaskSnapshot } from '#domain/task.ts'
+import type { SourceLink, TaskOccurrence, TaskSnapshot } from '#domain/task.ts'
 
 export class TaskReadError extends Data.TaggedError('TaskReadError')<{
   message: string
@@ -35,9 +35,12 @@ export class TaskCompletion extends Context.Service<
   TaskCompletion,
   {
     readonly source: TaskSource['Service']
-    readonly external?: (
+    readonly link?: (
       task: TaskOccurrence
-    ) => { label: string; href: string } | undefined
+    ) =>
+      | { sourceLink: SourceLink; external?: never }
+      | { external: SourceLink; sourceLink?: never }
+      | undefined
     readonly complete: (
       target: TaskOccurrence
     ) => Effect.Effect<

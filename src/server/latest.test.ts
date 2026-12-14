@@ -264,6 +264,26 @@ describe('completing a planned action', () => {
     ],
   })
 
+  it('keeps an external-only link even when the row has a revision', async () => {
+    const external = { label: 'Provider', href: 'provider:///task/bank' }
+    const row = await run(
+      Effect.gen(function* readExternal() {
+        const { get } = yield* makeLatest(
+          () => Effect.succeed(guardedPlan('private')),
+          storeWith(),
+          () => Effect.die('unexpected completion'),
+          () => ({ external })
+        )
+        return (yield* get).agenda.blocks[0]
+      })
+    )
+    expect(row).toMatchObject({
+      external,
+      completionRevision: expect.any(String),
+    })
+    expect(row).not.toHaveProperty('sourceLink')
+  })
+
   it('accepts a tap through unrelated refreshes, then retires it after completion even for identical evidence', async () => {
     const write = vi.fn<TaskCompletion['Service']['complete']>(
       () => Effect.void
