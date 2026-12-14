@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { EventId } from '#domain/calendar.ts'
 import { Signal } from '#domain/pressure.ts'
 import { ActionId, Selection, Proof } from '#domain/task.ts'
-import { byStart, contains } from '#domain/time.ts'
+import { byStart } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
 
@@ -88,7 +88,7 @@ export const agenda = ({
     const action = byId.get(id)
     const current = proofs.get(id)
     const proof =
-      p._tag === 'Active'
+      p._tag === 'Active' && !p.startedNow
         ? activeProof(input.savedBlocks.get(id)?.proof, current)
         : current
     return action && 'block' in p
@@ -98,9 +98,7 @@ export const agenda = ({
             title: action.name,
             start: p.block.start,
             end: p.block.end,
-            placement: contains(p.block, input.now)
-              ? ('Active' as const)
-              : p._tag,
+            placement: p._tag,
             estimated: action.estimatedMinutes._tag === 'Explicit',
             ...(proof ? { proof } : {}),
           },

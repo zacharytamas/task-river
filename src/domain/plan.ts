@@ -47,7 +47,11 @@ export type Reason = typeof Reason.Type
 
 export const Placement = Schema.TaggedUnion({
   /** The block in progress. Never moved, even when it now breaks a rule. */
-  Active: { block: Interval, conflicts: Schema.Array(Conflict) },
+  Active: {
+    block: Interval,
+    conflicts: Schema.Array(Conflict),
+    startedNow: Schema.optionalKey(Schema.Literal(true)),
+  },
   /** Keep this block in the next plan if it still fits. */
   Scheduled: { block: Interval },
   /** Recompute this block on the next run. */
@@ -98,12 +102,14 @@ const earliest = (
   length: number,
   windows: Span[],
   occupied: Span[],
-  immediate = false
+  immediateStart?: number
 ): Span | undefined => {
   const sorted = occupied.toSorted((a, b) => a.start - b.start)
   const fit = (w: Span): Span | undefined => {
     let start =
-      immediate && floor >= w.start ? floor : onStep(Math.max(w.start, floor))
+      floor === immediateStart && floor >= w.start
+        ? floor
+        : onStep(Math.max(w.start, floor))
     for (const o of sorted) {
       if (start + length <= o.start) {
         break
@@ -133,7 +139,9 @@ const holdReason = (a: Action): Reason | undefined => {
 /** What every step reads and none changes. */
 interface Planner {
   readonly input: PlanInput
-  readonly afterEarlyFinish: boolean
+  readonly immediateStart: number | undefined
+  readonly reservations: ReadonlyMap<ActionId, Interval>
+  readonly previousStart: (a: Action) => number
   readonly rawNow: number
   readonly now: number
   readonly stabilityEnd: number
@@ -187,10 +195,28 @@ const deadlines = (
   return deadline
 }
 
+const refreshPolicy = (input: PlanInput, rawNow: number) => {
+  if (input.releasedUntil && rawNow < ms(input.releasedUntil)) {
+    return {
+      now: rawNow,
+      immediateStart: rawNow,
+      reservations: new Map<ActionId, Interval>(),
+      previousStart: (a: Action) => {
+        const prior = input.savedBlocks.get(a.id)
+        return prior ? ms(prior.start) : Infinity
+      },
+    }
+  }
+  return {
+    now: Math.ceil(rawNow / MINUTE) * MINUTE,
+    immediateStart: undefined,
+    reservations: input.savedBlocks,
+    previousStart: () => Infinity,
+  }
+}
+
 const makePlanner = (input: PlanInput): Planner => {
   const rawNow = ms(input.now)
-  const afterEarlyFinish =
-    input.releasedUntil !== undefined && rawNow < ms(input.releasedUntil)
   const today = localDate(input.now)
   const days = planningDays(input.now)
   const cache = new Map<string, ReturnType<Planner['scheduleFor']>>()
@@ -223,9 +249,8 @@ const makePlanner = (input: PlanInput): Planner => {
   }
   return {
     input,
-    afterEarlyFinish,
     rawNow,
-    now: afterEarlyFinish ? rawNow : Math.ceil(rawNow / MINUTE) * MINUTE,
+    ...refreshPolicy(input, rawNow),
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
     scheduleFor,
@@ -278,11 +303,8 @@ const release = (p: Planner, a: Action) =>
 
 const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
   const blocks = new Map<ActionId, Span>()
-  if (p.afterEarlyFinish) {
-    return blocks
-  }
   for (const a of pending) {
-    const saved = p.input.savedBlocks.get(a.id)
+    const saved = p.reservations.get(a.id)
     if (!saved || a.kind === 'actionGroup') {
       continue
     }
@@ -310,14 +332,10 @@ type Prioritized = Planner & {
 /** After an early finish, previous start times break urgency ties without reserving time. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
-  const previous = (a: Action) => {
-    const block = p.afterEarlyFinish && p.input.savedBlocks.get(a.id)
-    return block && ms(block.start) > p.rawNow ? ms(block.start) : Infinity
-  }
   return (a: Action, b: Action) =>
     p.deadline(a) - p.deadline(b) ||
     p.scheduleFor(a).minutes - p.scheduleFor(b).minutes ||
-    previous(a) - previous(b) ||
+    p.previousStart(a) - p.previousStart(b) ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
 }
 
@@ -329,15 +347,9 @@ const chooseSlot = (
 ): Span | undefined => {
   const due = p.deadline(a)
   const { windows } = p.scheduleFor(a)
-  if (p.afterEarlyFinish || due < p.now) {
+  if (p.saved.size === 0 || due < p.now) {
     // Only the opening at this instant can bypass the five-minute grid.
-    return earliest(
-      floor,
-      p.length(a),
-      windows,
-      s.occupied,
-      p.afterEarlyFinish && floor === p.rawNow
-    )
+    return earliest(floor, p.length(a), windows, s.occupied, p.immediateStart)
   }
   const own = p.saved.get(a.id)
   if (
@@ -393,6 +405,14 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   }
   s.occupied.push(chosen)
   s.finish.set(a.id, chosen.end)
+  if (chosen.start === p.immediateStart) {
+    return {
+      _tag: 'Active',
+      block: interval(chosen),
+      conflicts: [],
+      startedNow: true,
+    }
+  }
   const tag = chosen.start < p.stabilityEnd ? 'Scheduled' : 'Later'
   return { _tag: tag, block: interval(chosen) }
 }

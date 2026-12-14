@@ -4,7 +4,7 @@ import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
 import { assess } from '#domain/pressure.ts'
 import type { ActionId, TaskOccurrence } from '#domain/task.ts'
 import { addDays, contains, localDate, midnight } from '#domain/time.ts'
-import type { Interval } from '#domain/time.ts'
+import type { Interval, LocalDate } from '#domain/time.ts'
 import { defaultSchedules } from '#schedule-config.ts'
 import { Calendar } from '#services/calendar.ts'
 import { TaskSource } from '#services/tasks.ts'
@@ -19,18 +19,23 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
 ) {
   const source = yield* TaskSource
   const calendar = yield* Calendar
-  const now = yield* DateTime.now
-  const today = localDate(now)
-  const [backlog, events] = yield* Effect.all(
-    [
-      source.read,
-      calendar.read({
-        start: midnight(today),
-        end: midnight(addDays(today, PLANNING_DAYS)),
-      }),
-    ],
+  const readCalendar = (day: LocalDate) =>
+    calendar.read({
+      start: midnight(day),
+      end: midnight(addDays(day, PLANNING_DAYS)),
+    })
+  let day = localDate(yield* DateTime.now)
+  const [backlog, initialEvents] = yield* Effect.all(
+    [source.read, readCalendar(day)],
     { concurrency: 'unbounded' }
   )
+  let events = initialEvents
+  let now = yield* DateTime.now
+  while (localDate(now) !== day) {
+    day = localDate(now)
+    events = yield* readCalendar(day)
+    now = yield* DateTime.now
+  }
   const timed = events.filter((e) => !e.isAllDay)
   const open = new Set(backlog.actions.map((task) => task.id))
   const retained = new Map<ActionId, Interval & TaskOccurrence>()
