@@ -7,13 +7,15 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 import { Agenda, AgendaBlock, agenda } from '#agenda.ts'
-import { at, id as actionId, MONDAY_8AM } from '#domain/fixtures.ts'
+import { EventId } from '#domain/calendar.ts'
+import { action, at, id as actionId, MONDAY_8AM } from '#domain/fixtures.ts'
 import { previewReport } from '#preview-report.ts'
 import { readPlan } from '#read-plan.ts'
 import { replan, replanFrom } from '#replan.ts'
 import { makeLatest } from '#server/latest.ts'
 import { Calendar } from '#services/calendar.ts'
 import { fakeExecutor } from '#services/fixtures.ts'
+import { memoryTasks } from '#services/memory.ts'
 import { omniFocus } from '#services/omnifocus.ts'
 import { PlanStore } from '#services/plan-store.ts'
 import type { TaskSource } from '#services/tasks.ts'
@@ -286,5 +288,70 @@ describe('when OmniFocus reuses an active task ID for tomorrow', () => {
       }).pipe(Effect.scoped)
     )
     expect(latest.agenda.blocks[0]?.start).toStrictEqual(tomorrow)
+  })
+})
+
+describe('planning clock', () => {
+  const tasks = memoryTasks('clock', [
+    { action: action('next', { minutes: 5 }), occurrence: 'next' },
+  ])
+  const delayedRead = (from: string, to: string, ranges: string[]) =>
+    Effect.runPromise(
+      Effect.gen(function* delay() {
+        yield* TestClock.setTime(DateTime.toEpochMillis(at(from)))
+        return yield* readPlan(new Map(), at('2026-12-14T08:30'))
+      }).pipe(
+        Effect.provide([
+          tasks,
+          TestClock.layer(),
+          Layer.succeed(Calendar)({
+            read: (range) =>
+              Effect.gen(function* events() {
+                ranges.push(time(range.end))
+                yield* TestClock.setTime(DateTime.toEpochMillis(at(to)))
+                return [
+                  {
+                    id: EventId.make('meeting'),
+                    title: 'Meeting',
+                    isAllDay: false as const,
+                    start: at('2026-12-14T08:07:30'),
+                    end: at('2026-12-14T09:00'),
+                  },
+                ]
+              }),
+          }),
+        ])
+      )
+    )
+
+  it.each([
+    ['08:02:29', '08:02:29'],
+    ['08:02:30', '08:02:30'],
+    ['08:02:31', '09:00:00'],
+    ['08:02:40', '09:00:00'],
+  ])('uses the time after providers return at %s', async (end, expected) => {
+    const read = await delayedRead(
+      '2026-12-14T08:02:20',
+      `2026-12-14T${end}`,
+      []
+    )
+    expect(agenda(read).blocks[0]?.start).toStrictEqual(
+      at(`2026-12-14T${expected}`)
+    )
+    expect(read.input.now).toStrictEqual(at(`2026-12-14T${end}`))
+  })
+
+  it('refreshes the calendar horizon across local midnight', async () => {
+    const ranges: string[] = []
+    const read = await delayedRead(
+      '2026-12-14T23:59:59',
+      '2026-12-15T00:00:01',
+      ranges
+    )
+    expect(ranges).toStrictEqual([
+      '2026-12-21T05:00:00.000Z',
+      '2026-12-22T05:00:00.000Z',
+    ])
+    expect(read.input.now).toStrictEqual(at('2026-12-15T00:00:01'))
   })
 })

@@ -26,7 +26,7 @@ After confirmation, the page releases the block and hides the old pressure asses
 
 Task River stores names and completion evidence in a separate `state/plan-v2-*` file for each provider and store. Set `TASK_RIVER_STORE` to a distinct, stable name before switching OmniFocus databases. Use the same name for the CLI and server. Swiss does not report a database ID. The default `local` store can read reservations from the old `state/plan` file. It leaves that file intact for rollback and never trusts it for completion.
 
-The next plan keeps eligible blocks for today and tomorrow. An active block retains its original completion evidence. A provider that can identify a different occurrence releases the old reservation. Restarting the server invalidates old completion buttons until the page refreshes.
+An active block retains its original completion evidence. A provider that can identify a different occurrence releases the old reservation. Restarting the server invalidates old completion buttons until the page refreshes.
 
 ## Task providers
 
@@ -43,9 +43,10 @@ Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`.
 - Blocks go between 06:00 and 23:00 America/New_York. Tasks must fit within every assigned [schedule](docs/schedules.md). Each schedule can allow several daily ranges. The OmniFocus mapping covers Morning, Evening, Hygiene, and Bedtime under `Slot`.
 - A task with no estimate gets five minutes.
 - Blocks avoid timed events on every calendar. All-day events never block time.
-- A block starts on a five-minute mark, after the task's defer time and after its predecessors' blocks end.
+- Blocks respect defer times and planned predecessor finishes. New blocks normally start on a five-minute mark.
 - Work is placed in deadline order, and prerequisites inherit the deadlines of the work they unlock. Overdue work goes first. For equal deadlines, work with fewer allowed minutes takes priority.
-- The planner keeps eligible bookings for today and tomorrow and plans the remaining five days fresh each time.
+- When you finish the current task early, the next refresh replans future work from the time the task and calendar reads finish. The most urgent task that fits can start immediately, even between five-minute marks. When deadlines and allowed minutes are equal, the previous agenda order breaks ties before source order, including unfinished tasks whose blocks have passed.
+- Ordinary refreshes keep eligible bookings for today and tomorrow and plan the remaining five days fresh each time. An open task already in progress stays put.
 - If the first plan misses an upcoming deadline, the planner tries up to 12 alternative schedules. It can release future bookings or move a task and its prerequisites earlier in the queue. Active blocks stay fixed and overdue work keeps priority. It prefers fewer missed deadlines, then fewer deadlines without a known finish, less total lateness, and finally fewer moved bookings. A tie preserves the original plan. SLIPPING describes the selected schedule. The search cannot prove that every alternative would miss a deadline.
 
 The signal is SLIPPING when the plan misses an upcoming deadline. It is TIGHT when a window with work in it has under 30 usable minutes left, when a task finds no opening, or when giving unestimated tasks ten minutes would miss a deadline or push scheduled work to another day. Otherwise it is ROOM. Work already past due is listed apart and does not change the signal.

@@ -9,9 +9,14 @@ import { PlanStore } from '#services/plan-store.ts'
 export const replanFrom = Effect.fn('replanFrom')(function* replanFrom(
   saved: Option.Option<SavedPlan>
 ) {
-  const blocks = Option.getOrUndefined(saved)?.blocks ?? []
-  const committed = blocks.filter((b) => b.placement !== 'Later')
-  const read = yield* readPlan(new Map(committed.map((b) => [b.id, b])))
+  const previous = Option.getOrUndefined(saved)
+  const committed = (previous?.blocks ?? []).filter(
+    (b) => b.placement !== 'Later'
+  )
+  const read = yield* readPlan(
+    new Map(committed.map((b) => [b.id, b])),
+    previous?.releasedUntil
+  )
   return { read, view: agenda(read) }
 })
 

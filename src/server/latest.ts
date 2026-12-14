@@ -14,6 +14,7 @@ import {
 
 import type { SavedPlan, CompleteTaskRequest, Latest } from '#agenda.ts'
 import type { ActionId } from '#domain/task.ts'
+import { contains } from '#domain/time.ts'
 import { replanFrom } from '#replan.ts'
 import { Calendar } from '#services/calendar.ts'
 import { PlanStore } from '#services/plan-store.ts'
@@ -63,7 +64,11 @@ const issue = (agenda: SavedPlan, previous?: IssuedPlan): IssuedPlan => {
 }
 
 const publicPlan = (
-  { agenda, revision, rowRevisions }: IssuedPlan,
+  {
+    agenda: { releasedUntil: _releasedUntil, ...agenda },
+    revision,
+    rowRevisions,
+  }: IssuedPlan,
   link: TaskCompletion['Service']['link']
 ) => ({
   revision,
@@ -220,10 +225,12 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
           })
         )
       )
+      const early = contains(block, yield* DateTime.now)
       yield* publish({
         ...plan,
         agenda: {
           ...agenda,
+          ...(early ? { releasedUntil: block.end } : {}),
           blocks: agenda.blocks.filter((b) => b.id !== id),
           problems: [],
           signal: 'PENDING',

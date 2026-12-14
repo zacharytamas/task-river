@@ -50,6 +50,7 @@ export const Placement = Schema.TaggedUnion({
   Active: {
     block: Interval,
     conflicts: Schema.Array(Conflict),
+    startedNow: Schema.optionalKey(Schema.Literal(true)),
     scheduleNames: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Keep this block in the next plan if it still fits. */
@@ -72,6 +73,8 @@ export interface PlanInput {
   readonly busy: readonly Interval[]
   /** Blocks carried forward from the previous plan, by action. */
   readonly savedBlocks: ReadonlyMap<ActionId, Interval>
+  /** Time freed by ending the current block early. */
+  readonly releasedUntil?: DateTime.Utc
   /** Minutes for an action with no estimate. */
   readonly defaultMinutes: number
 }
@@ -82,7 +85,7 @@ interface Span {
 }
 
 const MINUTE = 60_000
-/** New blocks start on a five-minute mark. */
+/** Use five-minute marks except when starting immediately after a completion. */
 const STEP = 5 * MINUTE
 export const onStep = (t: number) => Math.ceil(t / STEP) * STEP
 const ms = DateTime.toEpochMillis
@@ -94,16 +97,20 @@ const interval = (s: Span): Interval => ({
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end
 const within = (s: Span, w: Span) => w.start <= s.start && s.end <= w.end
 
-/** The first `length`-long gap starting on a step at or after `floor` inside one of `windows`. */
+/** The first uninterrupted gap at or after the requested start. */
 const earliest = (
   floor: number,
   length: number,
   windows: Span[],
-  occupied: Span[]
+  occupied: Span[],
+  immediateStart?: number
 ): Span | undefined => {
   const sorted = occupied.toSorted((a, b) => a.start - b.start)
   const fit = (w: Span): Span | undefined => {
-    let start = onStep(Math.max(w.start, floor))
+    let start =
+      floor === immediateStart && floor >= w.start
+        ? floor
+        : onStep(Math.max(w.start, floor))
     for (const o of sorted) {
       if (start + length <= o.start) {
         break
@@ -133,6 +140,9 @@ const holdReason = (a: Action): Reason | undefined => {
 /** What every step reads and none changes. */
 interface Planner {
   readonly input: PlanInput
+  readonly immediateStart: number | undefined
+  readonly reservations: ReadonlyMap<ActionId, Interval>
+  readonly previousStart: (a: Action) => number
   readonly rawNow: number
   readonly now: number
   readonly stabilityEnd: number
@@ -182,6 +192,26 @@ const deadlines = (
   return deadline
 }
 
+const refreshPolicy = (input: PlanInput, rawNow: number) => {
+  if (input.releasedUntil && rawNow < ms(input.releasedUntil)) {
+    return {
+      now: rawNow,
+      immediateStart: rawNow,
+      reservations: new Map<ActionId, Interval>(),
+      previousStart: (a: Action) => {
+        const prior = input.savedBlocks.get(a.id)
+        return prior ? ms(prior.start) : Infinity
+      },
+    }
+  }
+  return {
+    now: Math.ceil(rawNow / MINUTE) * MINUTE,
+    immediateStart: undefined,
+    reservations: input.savedBlocks,
+    previousStart: () => Infinity,
+  }
+}
+
 export const resolveWeek = (input: PlanInput) =>
   resolveSchedules(input.schedules, input.actions, planningDays(input.now))
 
@@ -202,7 +232,7 @@ const makePlanner = (
   return {
     input,
     rawNow,
-    now: Math.ceil(rawNow / MINUTE) * MINUTE,
+    ...refreshPolicy(input, rawNow),
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
     scheduleFor,
@@ -271,7 +301,7 @@ const release = (p: Planner, a: Action) =>
 const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
   const blocks = new Map<ActionId, Span>()
   for (const a of pending) {
-    const saved = p.input.savedBlocks.get(a.id)
+    const saved = p.reservations.get(a.id)
     if (!saved || a.kind === 'actionGroup') {
       continue
     }
@@ -296,12 +326,13 @@ type Prioritized = Planner & {
   readonly held: ReadonlyMap<ActionId, Span>
 }
 
-/** Earliest deadline first, then fewer allowed minutes, then source order. */
+/** After an early finish, previous start times break urgency ties without reserving time. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
   return (a: Action, b: Action) =>
     p.deadline(a) - p.deadline(b) ||
     p.scheduleFor(a).minutes - p.scheduleFor(b).minutes ||
+    p.previousStart(a) - p.previousStart(b) ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
 }
 
@@ -313,9 +344,9 @@ const chooseSlot = (
 ): Span | undefined => {
   const due = p.deadline(a)
   const { windows } = p.scheduleFor(a)
-  if (due < p.now) {
-    // Overdue: the earliest legal time, moving flexible work aside.
-    return earliest(floor, p.length(a), windows, s.occupied)
+  if (p.saved.size === 0 || due < p.now) {
+    // Only the opening at this instant can bypass the five-minute grid.
+    return earliest(floor, p.length(a), windows, s.occupied, p.immediateStart)
   }
   const own = p.saved.get(a.id)
   if (
@@ -369,6 +400,14 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   }
   s.occupied.push(chosen)
   s.finish.set(a.id, chosen.end)
+  if (chosen.start === p.immediateStart) {
+    return {
+      _tag: 'Active',
+      block: interval(chosen),
+      conflicts: [],
+      startedNow: true,
+    }
+  }
   const tag = chosen.start < p.stabilityEnd ? 'Scheduled' : 'Later'
   return { _tag: tag, block: interval(chosen) }
 }

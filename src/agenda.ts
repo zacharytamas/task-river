@@ -72,6 +72,8 @@ const SavedBlock = Schema.Struct({
 export const SavedPlan = Schema.Struct({
   ...Agenda.fields,
   blocks: Schema.Array(SavedBlock),
+  /** The end of a completed block, until the next successful refresh. */
+  releasedUntil: Schema.optionalKey(Schema.DateTimeUtc),
 })
 export type SavedPlan = typeof SavedPlan.Type
 
@@ -104,7 +106,7 @@ export const agenda = ({
     const action = byId.get(id)
     const current = proofs.get(id)
     const proof =
-      p._tag === 'Active'
+      p._tag === 'Active' && !p.startedNow
         ? activeProof(input.savedBlocks.get(id)?.proof, current)
         : current
     return action && 'block' in p

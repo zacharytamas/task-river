@@ -126,7 +126,9 @@ describe.each(environments)('%s', (_, provider) => {
       ['a', MONDAY_8AM],
       ['b', at('2026-12-14T17:00')],
     ])
-    expect(result.next.agenda.blocks.map((b) => b.id)).toStrictEqual(['b'])
+    expect(result.next.agenda.blocks.map((b) => [b.id, b.start])).toStrictEqual(
+      [['b', at('2026-12-14T17:00')]]
+    )
     expect(result.next.revision).not.toBe(result.first.revision)
     expect(result.replay._tag).toBe('StaleTask')
   })
@@ -281,6 +283,64 @@ describe('schedule parity', () => {
       )
     )
     expect(error._tag).toBe('TaskReadError')
+  })
+})
+
+describe('finishing early', () => {
+  it('starts the next task on each completion and keeps it active across refreshes', async () => {
+    const provider = memoryTasks('early', [
+      {
+        action: action('clean', { minutes: 30 }),
+        occurrence: 'first',
+        next: { action: action('clean'), occurrence: 'second' },
+      },
+      { action: action('dishes', { minutes: 10 }), occurrence: 'dishes' },
+      { action: action('vacuum'), occurrence: 'vacuum' },
+    ])
+    const result = await Effect.runPromise(
+      Effect.gen(function* finishEarly() {
+        yield* monday
+        const latest = yield* LatestAgenda
+        const before = yield* latest.get
+        yield* TestClock.adjust({ minutes: 11, seconds: 20 })
+        yield* latest.complete({ id: id('clean'), revision: before.revision })
+        yield* TestClock.adjust(0)
+        const after = yield* latest.get
+        yield* TestClock.adjust('1 minute')
+        yield* latest.get
+        yield* TestClock.adjust(0)
+        const again = yield* latest.get
+        yield* latest.complete({ id: id('dishes'), revision: again.revision })
+        yield* TestClock.adjust(0)
+        return { before, after, again, second: yield* latest.get }
+      }).pipe(
+        Effect.provide(server),
+        Effect.provide([provider, KeyValueStore.layerMemory, TestClock.layer()])
+      )
+    )
+    expect(result.before.agenda.blocks[1]?.start).toStrictEqual(
+      at('2026-12-14T08:30')
+    )
+    expect(result.after.agenda.blocks[0]).toMatchObject({
+      id: 'dishes',
+      placement: 'Active',
+      start: at('2026-12-14T08:11:20'),
+      end: at('2026-12-14T08:21:20'),
+    })
+    expect(result.after.agenda.blocks[1]).toMatchObject({
+      id: 'vacuum',
+      start: at('2026-12-14T08:25'),
+    })
+    expect(result.second.agenda.blocks[0]).toMatchObject({
+      id: 'vacuum',
+      placement: 'Active',
+      start: at('2026-12-14T08:12:20'),
+    })
+    expect(result.again.agenda.blocks[0]).toMatchObject({
+      id: 'dishes',
+      placement: 'Active',
+      start: at('2026-12-14T08:11:20'),
+    })
   })
 })
 
@@ -647,7 +707,7 @@ describe('provider identity', () => {
     expect(failure._tag).toBe('RefreshFailed')
   })
 
-  it('releases an active block only for a proven rollover and refuses the old evidence', async () => {
+  it('advances the next row on a proven external rollover and refuses the old evidence', async () => {
     const provider = memoryTasks('repeat', [
       {
         action: action('a'),
@@ -659,6 +719,7 @@ describe('provider identity', () => {
           occurrence: 'second',
         },
       },
+      { action: action('next'), occurrence: 'next' },
     ])
     const result = await Effect.runPromise(
       Effect.gen(function* rollover() {
@@ -670,13 +731,17 @@ describe('provider identity', () => {
           return yield* Effect.die('Missing block')
         }
         yield* writer.complete(target)
+        yield* TestClock.adjust('2 minutes')
         const second = (yield* replanFrom(Option.some(first))).view
         const replay = yield* Effect.flip(writer.complete(target))
         const remaining = yield* TaskSource.use((s) => s.read)
         return { second, replay, remaining }
       }).pipe(Effect.provide([calendar, provider, TestClock.layer()]))
     )
-    expect(result.second.blocks[0]?.start).toStrictEqual(at('2026-12-15T08:00'))
+    expect(result.second.blocks.map((b) => [b.id, b.start])).toStrictEqual([
+      ['next', at('2026-12-14T08:02')],
+      ['a', at('2026-12-15T08:00')],
+    ])
     expect(result.replay._tag).toBe('UnverifiedOccurrence')
     expect(result.remaining.proofs.get(id('a'))?.occurrence).toBe('second')
   })

@@ -186,14 +186,20 @@ const windowPressure = (
     .toSorted((a, b) => a.day.localeCompare(b.day))
 }
 
+const newBooking = (p: Placement) =>
+  p._tag === 'Scheduled' || (p._tag === 'Active' && p.startedNow)
+    ? p.block
+    : undefined
+
 const pushedOut = (base: Placements, scenario: Placements) =>
   [...base].flatMap(([id, p]) => {
-    if (p._tag !== 'Scheduled') {
+    const booked = newBooking(p)
+    if (!booked) {
       return []
     }
     const moved = blockOf(scenario.get(id))
     const delayed =
-      moved === undefined || localDate(moved.start) > localDate(p.block.start)
+      moved === undefined || localDate(moved.start) > localDate(booked.start)
     return delayed ? [id] : []
   })
 
@@ -251,7 +257,7 @@ export const assess = (
     defaultMinutes: SCENARIO_MINUTES,
     unestimated: [...base].filter(
       ([id, p]) =>
-        p._tag === 'Scheduled' &&
+        newBooking(p) !== undefined &&
         actions.get(id)?.estimatedMinutes._tag === 'Missing'
     ).length,
     misses: findMisses(input.actions, scenarioPlan, now, lastDay).filter(
