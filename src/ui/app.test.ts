@@ -88,6 +88,29 @@ describe('the week page', () => {
           .toBeAbsent()
           .expect(link)
           .toHaveAttribute('href', external.href)
+          .expect(
+            HtmlLocator.role('button', {
+              name: 'More actions for Call the bank',
+            })
+          )
+          .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('offers no menu for a task without a source link', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda,
+          scope: 'test',
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
+          .childEmit(AgendaTabsKit, selected('Tomorrow'))
+          .expect(HtmlLocator.role('button', { name: /^More actions/u }))
+          .toBeAbsent()
       })
     ).resolves.toBeUndefined()
   })
