@@ -56,6 +56,9 @@ const completeBank = HtmlLocator.role('button', {
 const summaryText = (text: string) =>
   Locator.inside(Locator.tag('summary'), Locator.text(text))
 const tab = (name: AgendaTab) => HtmlLocator.role('tab', { name })
+const problems = HtmlLocator.role('list', { name: 'Scheduling problems' })
+const problemLine = (text: string) =>
+  Locator.inside(problems, Locator.text(text))
 const selected = (value: AgendaTab) =>
   ({ _tag: 'Selected', value, activationDirection: 'none' }) as const
 // Each Scene step throws when its expectation fails, so the promise resolves only if all held.
@@ -105,6 +108,8 @@ describe('the week page', () => {
           .toExist()
           .expect(Locator.text('The work fits.'))
           .toExist()
+          .expect(problems)
+          .toBeAbsent()
           .expect(Locator.text('Updated 08:00'))
           .toExist()
           .expect(Locator.text('Mon, Dec 14'))
@@ -129,6 +134,59 @@ describe('the week page', () => {
           .expect(Locator.text('09:00', { exact: true }))
           .toExist()
           .expect(Locator.text('Call the bank'))
+          .toExist()
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('lists every scheduling problem beside a headline about something else', async () => {
+    await expect(
+      scene((s) => {
+        s.loaded('agenda', {
+          agenda: {
+            ...agenda,
+            signal: 'SLIPPING',
+            headline:
+              'SLIPPING: 1 upcoming deadline missed. "Read": due Mon 23:00, planned to finish Tue 17:30.',
+            problems: [
+              {
+                id: id('brush'),
+                title: 'Brush',
+                reason: 'ScheduleConflict',
+                schedules: ['Evening', 'Morning'],
+              },
+              {
+                id: id('floss'),
+                title: 'Floss',
+                reason: 'NoSlot',
+                schedules: ['Bedtime'],
+              },
+              {
+                id: id('shave'),
+                title: 'Shave',
+                reason: 'OutsideWindow',
+                schedules: ['Morning'],
+              },
+            ],
+          },
+          scope: 'test',
+          revision: 'one',
+          refreshing: false,
+          problem: null,
+        })
+          .expect(Locator.text('"Read": due Mon 23:00'))
+          .toExist()
+          .expect(Locator.inside(problems, Locator.tag('li')))
+          .toHaveCount(3)
+          .expect(
+            problemLine('"Brush": conflicting schedules: Evening and Morning')
+          )
+          .toExist()
+          .expect(
+            problemLine('"Floss": no opening long enough this week for Bedtime')
+          )
+          .toExist()
+          .expect(problemLine('"Shave": in progress outside Morning'))
           .toExist()
       })
     ).resolves.toBeUndefined()
