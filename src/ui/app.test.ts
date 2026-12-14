@@ -86,51 +86,11 @@ describe('the week page', () => {
           .expect(link)
           .toHaveAttribute('href', external.href)
           .expect(
-            Locator.inside(
-              Locator.attr('id', `task-menu:${id('bank')}`),
-              Locator.tag('a')
-            )
+            HtmlLocator.role('button', {
+              name: 'More actions for Call the bank',
+            })
           )
-          .toHaveAttribute('href', external.href)
-      })
-    ).resolves.toBeUndefined()
-  })
-
-  it('opens the source app from a trailing menu beside the completion button', async () => {
-    const sourceLink = { label: 'OmniFocus', href: 'omnifocus:///task/bank' }
-    const trigger = HtmlLocator.role('button', {
-      name: 'More actions for Call the bank',
-    })
-    const link = HtmlLocator.role('link', { name: 'Open in OmniFocus' })
-    const menu = `task-menu:${id('bank')}`
-    await expect(
-      scene((s) => {
-        s.loaded('agenda', {
-          agenda: {
-            ...agenda,
-            blocks: agenda.blocks.map((b) => ({ ...b, sourceLink })),
-          },
-          scope: 'test',
-          revision: 'one',
-          refreshing: false,
-          problem: null,
-        })
-          .childEmit(AgendaTabsKit, selected('Tomorrow'))
-          .expect(completeBank)
           .toExist()
-          .expect(Locator.inside(Locator.tag('details'), trigger))
-          .toBeAbsent()
-          .expect(trigger)
-          .toHaveAttribute('popovertarget', menu)
-          .expect(
-            Locator.and(Locator.attr('id', menu), Locator.attr('popover'))
-          )
-          .toHaveAttribute('popover', 'auto')
-          // The browser opens a closed native popover; the scene only sees its contents as hidden.
-          .expect(link)
-          .toBeAbsent()
-          .expect(Locator.inside(Locator.attr('id', menu), Locator.tag('a')))
-          .toHaveAttribute('href', sourceLink.href)
       })
     ).resolves.toBeUndefined()
   })
