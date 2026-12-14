@@ -68,6 +68,8 @@ export interface PlanInput {
   readonly busy: readonly Interval[]
   /** Blocks carried forward from the previous plan, by action. */
   readonly savedBlocks: ReadonlyMap<ActionId, Interval>
+  /** Time freed by ending the current block early. */
+  readonly releasedUntil?: DateTime.Utc
   /** Minutes for an action with no estimate. */
   readonly defaultMinutes: number
 }
@@ -78,7 +80,7 @@ interface Span {
 }
 
 const MINUTE = 60_000
-/** New blocks start on a five-minute mark. */
+/** Use five-minute marks except when starting immediately after a completion. */
 const STEP = 5 * MINUTE
 export const onStep = (t: number) => Math.ceil(t / STEP) * STEP
 const ms = DateTime.toEpochMillis
@@ -90,16 +92,18 @@ const interval = (s: Span): Interval => ({
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end
 const within = (s: Span, w: Span) => w.start <= s.start && s.end <= w.end
 
-/** The first `length`-long gap starting on a step at or after `floor` inside one of `windows`. */
+/** The first uninterrupted gap at or after the requested start. */
 const earliest = (
   floor: number,
   length: number,
   windows: Span[],
-  occupied: Span[]
+  occupied: Span[],
+  immediate = false
 ): Span | undefined => {
   const sorted = occupied.toSorted((a, b) => a.start - b.start)
   const fit = (w: Span): Span | undefined => {
-    let start = onStep(Math.max(w.start, floor))
+    let start =
+      immediate && floor >= w.start ? floor : onStep(Math.max(w.start, floor))
     for (const o of sorted) {
       if (start + length <= o.start) {
         break
@@ -129,6 +133,7 @@ const holdReason = (a: Action): Reason | undefined => {
 /** What every step reads and none changes. */
 interface Planner {
   readonly input: PlanInput
+  readonly afterEarlyFinish: boolean
   readonly rawNow: number
   readonly now: number
   readonly stabilityEnd: number
@@ -184,6 +189,8 @@ const deadlines = (
 
 const makePlanner = (input: PlanInput): Planner => {
   const rawNow = ms(input.now)
+  const afterEarlyFinish =
+    input.releasedUntil !== undefined && rawNow < ms(input.releasedUntil)
   const today = localDate(input.now)
   const days = planningDays(input.now)
   const cache = new Map<string, ReturnType<Planner['scheduleFor']>>()
@@ -216,8 +223,9 @@ const makePlanner = (input: PlanInput): Planner => {
   }
   return {
     input,
+    afterEarlyFinish,
     rawNow,
-    now: Math.ceil(rawNow / MINUTE) * MINUTE,
+    now: afterEarlyFinish ? rawNow : Math.ceil(rawNow / MINUTE) * MINUTE,
     stabilityEnd: span(dayWindow(addDays(today, STABILITY_DAYS))).start,
     planningEnd: span(dayWindow(addDays(today, PLANNING_DAYS - 1))).end,
     scheduleFor,
@@ -270,6 +278,9 @@ const release = (p: Planner, a: Action) =>
 
 const eligibleBlocks = (p: Planner, s: State, pending: readonly Action[]) => {
   const blocks = new Map<ActionId, Span>()
+  if (p.afterEarlyFinish) {
+    return blocks
+  }
   for (const a of pending) {
     const saved = p.input.savedBlocks.get(a.id)
     if (!saved || a.kind === 'actionGroup') {
@@ -296,12 +307,17 @@ type Prioritized = Planner & {
   readonly held: ReadonlyMap<ActionId, Span>
 }
 
-/** Earliest deadline first, then fewer allowed minutes, then source order. */
+/** After an early finish, previous start times break urgency ties without reserving time. */
 const byUrgency = (p: Prioritized) => {
   const order = new Map(p.input.actions.map((a, i) => [a.id, i]))
+  const previous = (a: Action) => {
+    const block = p.afterEarlyFinish && p.input.savedBlocks.get(a.id)
+    return block && ms(block.start) > p.rawNow ? ms(block.start) : Infinity
+  }
   return (a: Action, b: Action) =>
     p.deadline(a) - p.deadline(b) ||
     p.scheduleFor(a).minutes - p.scheduleFor(b).minutes ||
+    previous(a) - previous(b) ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
 }
 
@@ -313,9 +329,15 @@ const chooseSlot = (
 ): Span | undefined => {
   const due = p.deadline(a)
   const { windows } = p.scheduleFor(a)
-  if (due < p.now) {
-    // Overdue: the earliest legal time, moving flexible work aside.
-    return earliest(floor, p.length(a), windows, s.occupied)
+  if (p.afterEarlyFinish || due < p.now) {
+    // Only the opening at this instant can bypass the five-minute grid.
+    return earliest(
+      floor,
+      p.length(a),
+      windows,
+      s.occupied,
+      p.afterEarlyFinish && floor === p.rawNow
+    )
   }
   const own = p.saved.get(a.id)
   if (

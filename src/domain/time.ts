@@ -14,6 +14,9 @@ export const Interval = Schema.Struct({
 })
 export type Interval = typeof Interval.Type
 
+export const contains = ({ start, end }: Interval, time: DateTime.Utc) =>
+  DateTime.Order(start, time) <= 0 && DateTime.Order(time, end) < 0
+
 export const byStart = (a: Interval, b: Interval) =>
   DateTime.Order(a.start, b.start)
 

@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { EventId } from '#domain/calendar.ts'
 import { Signal } from '#domain/pressure.ts'
 import { ActionId, Selection, Proof } from '#domain/task.ts'
-import { byStart } from '#domain/time.ts'
+import { byStart, contains } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
 import { headline } from '#report.ts'
 
@@ -54,6 +54,8 @@ const SavedBlock = Schema.Struct({
 export const SavedPlan = Schema.Struct({
   ...Agenda.fields,
   blocks: Schema.Array(SavedBlock),
+  /** The end of a completed block, until the next successful refresh. */
+  releasedUntil: Schema.optionalKey(Schema.DateTimeUtc),
 })
 export type SavedPlan = typeof SavedPlan.Type
 
@@ -96,7 +98,9 @@ export const agenda = ({
             title: action.name,
             start: p.block.start,
             end: p.block.end,
-            placement: p._tag,
+            placement: contains(p.block, input.now)
+              ? ('Active' as const)
+              : p._tag,
             estimated: action.estimatedMinutes._tag === 'Explicit',
             ...(proof ? { proof } : {}),
           },

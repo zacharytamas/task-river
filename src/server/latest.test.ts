@@ -513,7 +513,11 @@ describe('completing a planned action', () => {
       })
     )
     expect(latest.agenda).toMatchObject({ signal: 'PENDING', blocks: [] })
-    expect(store.save).toHaveBeenCalledExactlyOnceWith(latest.agenda)
+    expect(latest.agenda).not.toHaveProperty('releasedUntil')
+    expect(store.save).toHaveBeenCalledExactlyOnceWith({
+      ...latest.agenda,
+      releasedUntil: block.end,
+    })
   })
 
   it('lets another task finish during a stalled read and discards the superseded read', async () => {

@@ -3,7 +3,7 @@ import { DateTime, Effect } from 'effect'
 import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
 import { assess } from '#domain/pressure.ts'
 import type { ActionId, TaskOccurrence } from '#domain/task.ts'
-import { addDays, localDate, midnight } from '#domain/time.ts'
+import { addDays, contains, localDate, midnight } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
 import { defaultSchedules } from '#schedule-config.ts'
 import { Calendar } from '#services/calendar.ts'
@@ -14,7 +14,8 @@ import { TaskSource } from '#services/tasks.ts'
  * `savedBlocks` are the blocks the last plan committed to, so they hold still.
  */
 export const readPlan = Effect.fn('readPlan')(function* readPlan(
-  savedBlocks: ReadonlyMap<ActionId, Interval & TaskOccurrence>
+  savedBlocks: ReadonlyMap<ActionId, Interval & TaskOccurrence>,
+  releasedUntil?: DateTime.Utc
 ) {
   const source = yield* TaskSource
   const calendar = yield* Calendar
@@ -31,18 +32,26 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
     { concurrency: 'unbounded' }
   )
   const timed = events.filter((e) => !e.isAllDay)
+  const open = new Set(backlog.actions.map((task) => task.id))
+  const retained = new Map<ActionId, Interval & TaskOccurrence>()
+  let released = releasedUntil
+  for (const [id, block] of savedBlocks) {
+    const previous = block.proof?.occurrence
+    const current = backlog.proofs.get(id)?.occurrence
+    if (open.has(id) && (!previous || !current || previous === current)) {
+      retained.set(id, block)
+    } else if (contains(block, now)) {
+      // The current task also frees its remaining time when finished in the source app.
+      released = block.end
+    }
+  }
   const input = {
     now,
     actions: backlog.actions,
     schedules: defaultSchedules,
     busy: timed.map((e) => ({ start: e.start, end: e.end })),
-    savedBlocks: new Map(
-      [...savedBlocks].filter(([id, block]) => {
-        const previous = block.proof?.occurrence
-        const current = backlog.proofs.get(id)?.occurrence
-        return !previous || !current || previous === current
-      })
-    ),
+    savedBlocks: retained,
+    ...(released ? { releasedUntil: released } : {}),
     defaultMinutes: DEFAULT_MINUTES,
   }
   const placements = plan(input)
