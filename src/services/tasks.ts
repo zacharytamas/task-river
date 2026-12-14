@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { Context, Data, Effect, Layer } from 'effect'
 
 import type { TaskOccurrence, TaskSnapshot } from '#domain/task.ts'
-import { defaultSchedules } from '#schedule-config.ts'
 
 export class TaskReadError extends Data.TaggedError('TaskReadError')<{
   message: string
@@ -65,18 +64,6 @@ export const snapshot = (value: TaskSnapshot) => {
     return Effect.fail(
       new TaskReadError({
         message: 'The task snapshot contains duplicate or unknown IDs.',
-      })
-    )
-  }
-  // Dropping an unknown schedule would let restricted work run at any time.
-  if (
-    value.actions.some((a) =>
-      a.scheduleIds.some((s) => !defaultSchedules.has(s))
-    )
-  ) {
-    return Effect.fail(
-      new TaskReadError({
-        message: 'The task snapshot references an unknown schedule.',
       })
     )
   }

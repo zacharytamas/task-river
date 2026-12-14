@@ -1,9 +1,10 @@
 import { Effect, Layer, Option, Schema } from 'effect'
 
+import type { ScheduleCatalog } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action, Proof, TaskOccurrence } from '#domain/task.ts'
 import configured from '#omnifocus-schedules.json'
-import { defaultSchedules } from '#schedule-config.ts'
+import { Schedules } from '#schedule-config.ts'
 import {
   Executor,
   ExecutorError,
@@ -69,7 +70,7 @@ const holdFor = (task: SwissTask): Action['hold'] => {
 const invalidTags = () =>
   new TaskReadError({ message: 'Incomplete OmniFocus tag hierarchy.' })
 
-const mappingFor = (schedules: TagSchedules) => {
+const mappingFor = (schedules: TagSchedules, catalog: ScheduleCatalog) => {
   if (
     !validMapping(schedules) ||
     Object.keys(schedules).some((tag) => !tag.trim())
@@ -83,7 +84,7 @@ const mappingFor = (schedules: TagSchedules) => {
   }
   const mapping = new Map(Object.entries(schedules))
   // Checking unused entries too keeps a typo from surfacing only once a task gets the tag.
-  return [...mapping.values()].every((id) => defaultSchedules.has(id))
+  return [...mapping.values()].every((id) => catalog.has(id))
     ? Effect.succeed(mapping)
     : Effect.fail(
         new TaskReadError({
@@ -265,7 +266,7 @@ export const omniFocus = (
     label: 'OmniFocus',
     ...(store === 'local' ? { legacyPlanKey: 'plan' } : {}),
     read: Effect.gen(function* read() {
-      const mapping = yield* mappingFor(schedules)
+      const mapping = yield* mappingFor(schedules, yield* Schedules)
       const result = yield* Executor.use((client) =>
         client.run(script([...mapping.keys()]), Read)
       ).pipe(

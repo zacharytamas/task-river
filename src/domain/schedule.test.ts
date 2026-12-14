@@ -122,6 +122,7 @@ describe('schedule rules', () => {
       _tag: 'Active',
       block: active,
       conflicts: ['outsideWindow'],
+      scheduleNames: ['Bedtime', 'Hygiene'],
     })
     expect(result.get(id('future'))).toMatchObject({
       block: span('2026-12-14T21:00', '2026-12-14T21:30'),

@@ -1,13 +1,13 @@
 import { DateTime, Effect } from 'effect'
 
-import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
-import { assess } from '#domain/pressure.ts'
+import { DEFAULT_MINUTES, PLANNING_DAYS } from '#domain/plan.ts'
+import { planAndAssess } from '#domain/pressure.ts'
 import type { ActionId, TaskOccurrence } from '#domain/task.ts'
 import { addDays, localDate, midnight } from '#domain/time.ts'
 import type { Interval } from '#domain/time.ts'
-import { defaultSchedules } from '#schedule-config.ts'
+import { Schedules } from '#schedule-config.ts'
 import { Calendar } from '#services/calendar.ts'
-import { TaskSource } from '#services/tasks.ts'
+import { TaskSource, TaskReadError } from '#services/tasks.ts'
 
 /**
  * Reads tasks and events, then plans and assesses the week.
@@ -30,11 +30,19 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
     ],
     { concurrency: 'unbounded' }
   )
+  const schedules = yield* Schedules
+  if (
+    backlog.actions.some((a) => a.scheduleIds.some((id) => !schedules.has(id)))
+  ) {
+    return yield* new TaskReadError({
+      message: 'The task snapshot references an unknown schedule.',
+    })
+  }
   const timed = events.filter((e) => !e.isAllDay)
   const input = {
     now,
     actions: backlog.actions,
-    schedules: defaultSchedules,
+    schedules,
     busy: timed.map((e) => ({ start: e.start, end: e.end })),
     savedBlocks: new Map(
       [...savedBlocks].filter(([id, block]) => {
@@ -45,13 +53,11 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
     ),
     defaultMinutes: DEFAULT_MINUTES,
   }
-  const placements = plan(input)
   return {
     input,
     proofs: backlog.proofs,
     events: timed,
-    placements,
-    pressure: assess(input, placements),
+    ...planAndAssess(input),
   }
 })
 

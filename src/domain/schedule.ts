@@ -1,5 +1,6 @@
-import { Schema } from 'effect'
+import { DateTime, Schema } from 'effect'
 
+import type { Action, ActionId } from '#domain/task.ts'
 import { window } from '#domain/time.ts'
 import type { LocalDate } from '#domain/time.ts'
 
@@ -68,7 +69,8 @@ const intersect = (left: readonly Range[], right: readonly Range[]) => {
   return result
 }
 
-export const availability = (
+const resolve = (
+  days: readonly LocalDate[],
   catalog: ScheduleCatalog,
   ids: readonly string[]
 ) => {
@@ -83,13 +85,57 @@ export const availability = (
     ranges = intersect(ranges, schedule.ranges)
   }
   names.sort()
+  const daily = days.map((day) => ({
+    day,
+    ranges: ranges.map(([start, end]) => window(day, start, end)),
+  }))
+  const windows = daily.flatMap((d) =>
+    d.ranges.map((r) => ({
+      start: DateTime.toEpochMillis(r.start),
+      end: DateTime.toEpochMillis(r.end),
+    }))
+  )
   return {
     names,
-    on: (day: LocalDate) =>
-      ranges.map(([start, end]) => window(day, start, end)),
+    daily,
+    windows,
+    label: names.join(' and ') || 'Daytime',
+    conflict: ranges.length === 0,
+    minutes: windows.reduce((total, w) => total + w.end - w.start, 0) / 60_000,
   }
 }
 
-/** Resolve each distinct combination once, regardless of provider order. */
-export const scheduleKey = (ids: readonly string[]) =>
-  JSON.stringify([...new Set(ids)].toSorted())
+export type Availability = ReturnType<typeof resolve>
+
+/** Resolve each distinct assignment once for the entire planning run. */
+export const resolveSchedules = (
+  catalog: ScheduleCatalog,
+  actions: readonly Action[],
+  days: readonly LocalDate[]
+) => {
+  const groups = new Map<string, Availability>()
+  const byId = new Map<ActionId, Availability>()
+  const groupFor = (ids: readonly string[]) => {
+    const key = JSON.stringify([...new Set(ids)].toSorted())
+    const cached = groups.get(key)
+    if (cached) {
+      return cached
+    }
+    const value = resolve(days, catalog, ids)
+    groups.set(key, value)
+    return value
+  }
+  groupFor([])
+  for (const a of actions) {
+    byId.set(a.id, groupFor(a.scheduleIds))
+  }
+  const scheduleFor = ({ id }: Action) => {
+    const value = byId.get(id)
+    if (!value) {
+      throw new Error(`Missing availability for ${id}`)
+    }
+    return value
+  }
+  return { groups: [...groups.values()], scheduleFor }
+}
+export type ResolvedSchedules = ReturnType<typeof resolveSchedules>

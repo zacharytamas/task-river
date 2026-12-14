@@ -8,8 +8,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Latest } from '#agenda.ts'
 import { action, id, MONDAY_8AM, at } from '#domain/fixtures.ts'
+import { scheduleCatalog } from '#domain/schedule.ts'
 import { readPlan } from '#read-plan.ts'
 import { replanFrom } from '#replan.ts'
+import { Schedules } from '#schedule-config.ts'
 import { Api } from '#server/api.ts'
 import { LatestAgenda } from '#server/latest.ts'
 import { Calendar } from '#services/calendar.ts'
@@ -221,9 +223,52 @@ describe('schedule parity', () => {
     expect(data.actions[0]?.scheduleIds).toStrictEqual(['study'])
   })
 
-  it('refuses a memory task with an unknown schedule', async () => {
+  it('uses the same custom catalog for tag mappings, memory assignments and planning', async () => {
+    const catalog = scheduleCatalog({
+      study: { name: 'Study', ranges: [['13:00', '14:00']] },
+    })
+    const customSources = [
+      memoryTasks('custom', [
+        {
+          action: action('study', { scheduleIds: ['study'] }),
+          occurrence: 'a',
+        },
+      ]),
+      omniFocus(
+        scriptedExecutor(() => ({
+          snapshot: {
+            tags: [{ id: 'tag', parentId: null }],
+            tasks: [{ ...row('study'), tagIds: ['tag'] }],
+          },
+        })),
+        'local',
+        { tag: 'study' }
+      ).reader,
+    ]
+    const results = await Promise.all(
+      customSources.map((source) =>
+        Effect.runPromise(
+          Effect.gen(function* customCatalog() {
+            yield* monday
+            return yield* readPlan(new Map())
+          }).pipe(
+            Effect.provide([source, calendar, TestClock.layer()]),
+            Effect.provideService(Schedules, catalog)
+          )
+        )
+      )
+    )
+    for (const result of results) {
+      expect(result.placements.get(id('study'))).toMatchObject({
+        block: { start: at('2026-12-14T13:00') },
+      })
+    }
+  })
+
+  it('rejects an unknown schedule at the planning boundary', async () => {
     const error = await Effect.runPromise(
-      TaskSource.use((source) => source.read).pipe(
+      readPlan(new Map()).pipe(
+        Effect.provide(calendar),
         Effect.provide(
           memoryTasks('unknown', [
             {
