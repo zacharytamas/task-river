@@ -35,9 +35,10 @@ export class TaskCompletion extends Context.Service<
   TaskCompletion,
   {
     readonly source: TaskSource['Service']
-    readonly external?: (
+    /** Where the task lives in its source app, and whether this provider can complete it. */
+    readonly link?: (
       task: TaskOccurrence
-    ) => { label: string; href: string } | undefined
+    ) => { label: string; href: string; completable: boolean } | undefined
     readonly complete: (
       target: TaskOccurrence
     ) => Effect.Effect<

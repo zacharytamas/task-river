@@ -28,12 +28,17 @@ const Block = Schema.Struct({
   ]),
   estimated: Schema.Boolean,
 })
+const SourceLink = Schema.Struct({
+  label: Schema.NonEmptyString,
+  href: Schema.NonEmptyString,
+})
 export const AgendaBlock = Schema.Struct({
   ...Block.fields,
   completionRevision: Schema.optionalKey(Schema.NonEmptyString),
-  external: Schema.optionalKey(
-    Schema.Struct({ label: Schema.NonEmptyString, href: Schema.NonEmptyString })
-  ),
+  /** Set when only the source app can complete the task. */
+  external: Schema.optionalKey(SourceLink),
+  /** Where a task this app can complete lives in its source app. */
+  sourceLink: Schema.optionalKey(SourceLink),
 })
 export type AgendaBlock = typeof AgendaBlock.Type
 
