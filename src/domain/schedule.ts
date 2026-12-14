@@ -9,13 +9,32 @@ const clock = Schema.String.check(
 )
 const range = Schema.Tuple([clock, clock])
 type Range = typeof range.Type
+/** In `Date#getUTCDay` order, so a weekday number indexes the week table. */
+const weekdaysByIndex = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const
 const definition = Schema.Struct({
   name: Schema.NonEmptyString,
   ranges: Schema.NonEmptyArray(range),
+  rangesByDay: Schema.optionalKey(
+    Schema.Record(
+      Schema.Literals(weekdaysByIndex),
+      Schema.optionalKey(Schema.Array(range))
+    )
+  ),
 })
+const decodeDefinitions = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, definition)
+)
 interface Schedule {
   readonly name: string
-  readonly ranges: readonly Range[]
+  readonly week: readonly (readonly Range[])[]
 }
 export type ScheduleCatalog = ReadonlyMap<string, Schedule>
 export const planningHours: Range = ['06:00', '23:00']
@@ -37,20 +56,27 @@ const merge = (ranges: readonly Range[]) => {
 
 export const scheduleCatalog = (raw: unknown): ScheduleCatalog => {
   const entries = Object.entries(
-    Schema.decodeUnknownSync(Schema.Record(Schema.String, definition))(raw)
+    decodeDefinitions(raw, { onExcessProperty: 'error' })
   )
   const catalog = new Map<string, Schedule>()
-  for (const [id, schedule] of entries) {
+  for (const [id, { name, ranges, rangesByDay = {} }] of entries) {
     if (
       !id.trim() ||
-      !schedule.name.trim() ||
-      schedule.ranges.some(([start, end]) => start >= end)
+      !name.trim() ||
+      [ranges, ...Object.values(rangesByDay)]
+        .flat()
+        .some(([start, end]) => start >= end)
     ) {
       throw new Error(
         `Invalid schedule "${id}". Provide a name and increasing clock ranges.`
       )
     }
-    catalog.set(id, { name: schedule.name, ranges: merge(schedule.ranges) })
+    const defaults = merge(ranges)
+    const week = weekdaysByIndex.map((day) => {
+      const override = rangesByDay[day]
+      return override ? merge(override) : defaults
+    })
+    catalog.set(id, { name, week })
   }
   return catalog
 }
@@ -69,12 +95,15 @@ const intersect = (left: readonly Range[], right: readonly Range[]) => {
   return result
 }
 
+const weekdayOf = (day: LocalDate) =>
+  DateTime.getPartUtc(DateTime.makeUnsafe(day), 'weekDay')
+
 const resolve = (
   days: readonly LocalDate[],
   catalog: ScheduleCatalog,
   ids: readonly string[]
 ) => {
-  let ranges: Range[] = [planningHours]
+  let week: Range[][] = weekdaysByIndex.map(() => [planningHours])
   const names: string[] = []
   for (const id of new Set(ids)) {
     const schedule = catalog.get(id)
@@ -82,12 +111,14 @@ const resolve = (
       throw new Error(`Unknown schedule "${id}".`)
     }
     names.push(schedule.name)
-    ranges = intersect(ranges, schedule.ranges)
+    week = week.map((ranges, i) => intersect(ranges, schedule.week[i] ?? []))
   }
   names.sort()
   const daily = days.map((day) => ({
     day,
-    ranges: ranges.map(([start, end]) => window(day, start, end)),
+    ranges: (week[weekdayOf(day)] ?? []).map(([start, end]) =>
+      window(day, start, end)
+    ),
   }))
   const windows = daily.flatMap((d) =>
     d.ranges.map((r) => ({
@@ -100,7 +131,7 @@ const resolve = (
     daily,
     windows,
     label: names.join(' and ') || 'Daytime',
-    conflict: ranges.length === 0,
+    conflict: week.every((ranges) => ranges.length === 0),
     minutes: windows.reduce((total, w) => total + w.end - w.start, 0) / 60_000,
   }
 }

@@ -40,7 +40,7 @@ Choose the layers in `src/services/live.ts`. The preview uses only `TaskSource`.
 
 ## How it plans
 
-- Blocks go between 06:00 and 23:00 America/New_York. Tasks must fit within every assigned [schedule](docs/schedules.md). Each schedule can allow several daily ranges. The OmniFocus mapping covers Morning, Evening, Hygiene, and Bedtime under `Slot`.
+- Blocks go between 06:00 and 23:00 America/New_York. Tasks must fit within every assigned [schedule](docs/schedules.md). Each schedule can allow several ranges and change them by day of the week. The OmniFocus mapping covers Morning, Evening, Domestic, Hygiene, and Bedtime under `Slot`.
 - A task with no estimate gets five minutes.
 - Blocks avoid timed events on every calendar. All-day events never block time.
 - Blocks respect defer times and planned predecessor finishes. New blocks normally start on a five-minute mark.

@@ -1,12 +1,12 @@
 # Task schedules
 
-Task River reads daily schedules from [schedules.json](../schedules.json). The [OmniFocus mapping](../omnifocus-schedules.json) connects the Morning, Evening, Hygiene, and Bedtime tags under `Slot` to those schedules.
+Task River reads daily schedules from [schedules.json](../schedules.json). The [OmniFocus mapping](../omnifocus-schedules.json) connects the Morning, Evening, Domestic, Hygiene, and Bedtime tags under `Slot` to those schedules.
 
 A schedule defines when one task occurrence may run. Hygiene allows either 06:00 to 07:00 or 21:00 to 23:00. A task assigned only to Hygiene can move between those ranges. To brush twice, create two tasks. Assign Hygiene and Morning to one, and Hygiene and Bedtime to the other. The task provider owns recurrence.
 
 ## How schedules combine
 
-Task River owns each schedule's stable ID, display name, and nonempty list of daily time ranges. Each task references zero or more schedule IDs. Changing a name or time range preserves the assignments.
+Task River owns each schedule's stable ID, display name, default ranges, and optional overrides by day of the week. Each task references zero or more schedule IDs. Changing a name or time range preserves the assignments.
 
 **Match any range within a schedule and every schedule on the task.** Start with the planning day, currently 06:00 to 23:00 in America/New_York. Each assigned schedule narrows that day to the times it allows. Adding a schedule can never expand availability.
 
@@ -38,6 +38,28 @@ Each key in [schedules.json](../schedules.json) is a schedule ID. Use a display 
 }
 ```
 
+Task River rejects unknown schedule fields and weekday names when it loads the configuration.
+
+Use `rangesByDay` to replace the default `ranges` on specific days. Use full lowercase day names from `monday` through `sunday`. An omitted day uses the defaults. An empty list such as `"sunday": []` closes that day.
+
+Domestic skips work hours on weekdays. On Saturday and Sunday, it allows tasks throughout the day from 06:00 to 23:00.
+
+```json
+{
+  "domestic": {
+    "name": "Domestic",
+    "ranges": [
+      ["06:00", "09:00"],
+      ["17:00", "23:00"]
+    ],
+    "rangesByDay": {
+      "saturday": [["06:00", "23:00"]],
+      "sunday": [["06:00", "23:00"]]
+    }
+  }
+}
+```
+
 Each key in [omnifocus-schedules.json](../omnifocus-schedules.json) is an OmniFocus tag ID. Its value is the corresponding schedule ID. Add the IDs of your actual tags alongside the existing entries. A task inherits every mapping on the path from its tag to the root. Use independent tags for Hygiene, Morning, and Bedtime so you can combine them freely.
 
 The preview reads the configuration on launch. Restart the development server after editing. For production, run `bun run build` again and restart the server.
@@ -60,7 +82,7 @@ Keep deadline priority. When deadlines tie, give the more constrained task first
 
 Task River checks the provider’s schedule IDs against the configured catalog before planning. It resolves each combination once for the week and uses the same windows for placement, deadline recovery, capacity, and the longer-estimate scenario. Tasks with conflicting schedules skip deadline recovery so they cannot use up repair attempts for other tasks. If a schedule changes, release a future reservation that no longer fits. Keep an active block in place and report the conflict.
 
-- **Conflicting schedules** means the assigned schedules have no time in common within the planning day. Name the schedules so the user can correct the assignment.
+- **Conflicting schedules** means the assigned schedules have no time in common on any day of the planning week. Name the schedules so the user can correct the assignment.
 - **No slot** means the schedules allow some time, but no uninterrupted opening fits within the planning horizon. A full calendar or a long task can cause this.
 - **Capacity** reports the planning day and each distinct combination of schedules in the backlog. It counts overlapping minutes once within each reported window. Two separate gaps contribute to total free time. Only the longest continuous gap determines the largest opening.
 
@@ -70,4 +92,4 @@ The web agenda lists every scheduling problem, including active blocks outside t
 
 Each case in [schedule-cases.json](schedule-cases.json) starts on an ordinary New York day with no events, reservations, dependencies, defer dates, or deadlines. Tasks appear in provider order. All times are local. A bare time means today. Each task must appear exactly once in `starts`, `conflicts`, or `noSlot`. Omitted result groups are empty.
 
-Run `bun run test src/domain/schedule.test.ts src/services/providers.test.ts` to check the planner and the provider contract. Tests load the example definitions from the fixture. The app loads its own configuration.
+Run `bun run test src/domain/schedule.test.ts src/services/providers.test.ts` to check the planner and the provider contract. The acceptance cases use fixture schedules. The Domestic regression test uses the app configuration.

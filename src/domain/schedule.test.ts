@@ -6,8 +6,129 @@ import { assess } from '#domain/pressure.ts'
 import { scheduleCatalog } from '#domain/schedule.ts'
 import { report } from '#report.ts'
 import cases from '#schedule-cases.json'
+import definitions from '#schedules.json'
 
 const schedules = scheduleCatalog(cases.schedules)
+const configured = scheduleCatalog(definitions)
+
+describe('day-specific schedule ranges', () => {
+  it.each([
+    {
+      when: 'Monday keeps the Domestic gap',
+      now: '2026-12-14T10:00',
+      scheduleIds: ['domestic'],
+      block: span('2026-12-14T17:00', '2026-12-14T17:30'),
+    },
+    {
+      when: 'Saturday opens Domestic all day',
+      now: '2026-12-19T10:00',
+      scheduleIds: ['domestic'],
+      block: span('2026-12-19T10:00', '2026-12-19T10:30'),
+    },
+    {
+      when: 'Sunday opens Domestic all day',
+      now: '2026-12-20T12:00',
+      scheduleIds: ['domestic'],
+      block: span('2026-12-20T12:00', '2026-12-20T12:30'),
+    },
+    {
+      when: 'Saturday Domestic and Morning share the morning',
+      now: '2026-12-19T10:00',
+      scheduleIds: ['domestic', 'morning'],
+      block: span('2026-12-19T10:00', '2026-12-19T10:30'),
+    },
+    {
+      when: 'Monday Domestic and Morning overlap only before 09:00',
+      now: '2026-12-14T10:00',
+      scheduleIds: ['domestic', 'morning'],
+      block: span('2026-12-15T06:00', '2026-12-15T06:30'),
+    },
+  ])('$when in the configured schedules', ({ now, scheduleIds, block }) => {
+    const result = plan(
+      planInput({
+        schedules: configured,
+        now: at(now),
+        actions: [action('chore', { minutes: 30, scheduleIds })],
+      })
+    )
+    expect(result.get(id('chore'))).toMatchObject({
+      _tag: 'Scheduled',
+      block,
+    })
+  })
+
+  it('intersects per local date and conflicts only when no day of the week overlaps', () => {
+    const input = planInput({
+      now: at('2026-12-14T06:00'),
+      schedules: scheduleCatalog({
+        weekend: {
+          name: 'Weekend',
+          ranges: [['06:00', '07:00']],
+          rangesByDay: { saturday: [['12:00', '14:00']], monday: [] },
+        },
+        lunch: { name: 'Lunch', ranges: [['12:00', '13:00']] },
+        late: { name: 'Late', ranges: [['20:00', '21:00']] },
+      }),
+      actions: [
+        action('errand', { scheduleIds: ['weekend'] }),
+        action('picnic', { scheduleIds: ['weekend', 'lunch'] }),
+        action('nap', { scheduleIds: ['late', 'weekend'] }),
+      ],
+    })
+    const result = plan(input)
+    expect(result.get(id('errand'))).toMatchObject({
+      block: span('2026-12-15T06:00', '2026-12-15T06:05'),
+    })
+    expect(result.get(id('picnic'))).toMatchObject({
+      block: span('2026-12-19T12:00', '2026-12-19T12:05'),
+    })
+    expect(result.get(id('nap'))).toMatchObject({
+      reason: { _tag: 'ScheduleConflict', schedules: ['Late', 'Weekend'] },
+    })
+    expect(assess(input, result).scheduleConflicts).toStrictEqual(['nap'])
+  })
+
+  it.each([
+    { rangesByDay: { funday: [] }, error: /excess property[\s\S]*funday/u },
+    { rangesByDay: { Monday: [] }, error: /excess property[\s\S]*Monday/u },
+    { rangesByDay: { mon: [] }, error: /excess property[\s\S]*mon/u },
+    {
+      rangesByDay: { monday: [['09:00', '08:00']] },
+      error: /invalid schedule/iu,
+    },
+    {
+      rangesByDay: { monday: [['07:60', '08:00']] },
+      error: /monday/u,
+    },
+    { rangesByDay: { sunday: ['06:00'] }, error: /sunday/u },
+  ])('rejects the day overrides $rangesByDay', ({ rangesByDay, error }) => {
+    expect(() =>
+      scheduleCatalog({
+        invalid: { name: 'Invalid', ranges: [['06:00', '07:00']], rangesByDay },
+      })
+    ).toThrow(error)
+  })
+
+  it('rejects a misspelled override field instead of using the defaults', () => {
+    expect(() =>
+      scheduleCatalog({
+        chores: {
+          name: 'Chores',
+          ranges: [['06:00', '07:00']],
+          rangesbyday: { sunday: [] },
+        },
+      })
+    ).toThrow(/rangesbyday/u)
+  })
+
+  it('requires default ranges even with overrides', () => {
+    expect(() =>
+      scheduleCatalog({
+        invalid: { name: 'Invalid', rangesByDay: { sunday: [] } },
+      })
+    ).toThrow(/ranges/u)
+  })
+})
 
 describe('schedule acceptance contract', () => {
   it.each(cases.cases)('$name', ({ now, tasks, starts, conflicts, noSlot }) => {
