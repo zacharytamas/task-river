@@ -11,6 +11,13 @@
     "name": "Bedtime",
     "ranges": [["21:00", "23:00"]]
   },
+  "domestic": {
+    "name": "Domestic",
+    "ranges": [
+      ["06:00", "09:00"],
+      ["17:00", "23:00"]
+    ]
+  },
   "hygiene": {
     "name": "Hygiene",
     "ranges": [
