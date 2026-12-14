@@ -268,15 +268,15 @@ describe('schedule parity', () => {
   it('rejects an unknown schedule at the planning boundary', async () => {
     const error = await Effect.runPromise(
       readPlan(new Map()).pipe(
-        Effect.provide(calendar),
-        Effect.provide(
+        Effect.provide([
+          calendar,
           memoryTasks('unknown', [
             {
               action: action('a', { scheduleIds: ['lunch'] }),
               occurrence: 'a',
             },
-          ])
-        ),
+          ]),
+        ]),
         Effect.flip
       )
     )

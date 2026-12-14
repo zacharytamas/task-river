@@ -225,6 +225,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
         agenda: {
           ...agenda,
           blocks: agenda.blocks.filter((b) => b.id !== id),
+          problems: [],
           signal: 'PENDING',
           headline: 'Waiting for an updated plan.',
         },
