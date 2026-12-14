@@ -211,6 +211,16 @@ describe('schedule parity', () => {
     expect(others).toStrictEqual([inMemory, inMemory])
   })
 
+  it('lets persistence return a schedule reference before planning validates it', async () => {
+    const source = memoryTasks('custom', [
+      { action: action('a', { scheduleIds: ['study'] }), occurrence: 'a' },
+    ])
+    const data = await Effect.runPromise(
+      TaskSource.use((s) => s.read).pipe(Effect.provide(source))
+    )
+    expect(data.actions[0]?.scheduleIds).toStrictEqual(['study'])
+  })
+
   it('refuses a memory task with an unknown schedule', async () => {
     const error = await Effect.runPromise(
       TaskSource.use((source) => source.read).pipe(
