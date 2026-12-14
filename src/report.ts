@@ -51,7 +51,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const windowName = (w: WindowPressure) => `${w.window} on ${dateOf(w.day)}`
 
-const reasonText = (reason: Reason, title: (id: ActionId) => string) =>
+export const reasonText = (reason: Reason, title: (id: ActionId) => string) =>
   Reason.match(reason, {
     OnHold: () => 'on hold',
     BlockedUnexplained: () => 'blocked for an unknown reason',

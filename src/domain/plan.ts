@@ -2,8 +2,8 @@ import { DateTime, Option, Schema } from 'effect'
 
 import { cycleIds } from '#domain/cycles.ts'
 import { repair } from '#domain/repair.ts'
-import { availability, planningHours, scheduleKey } from '#domain/schedule.ts'
-import type { ScheduleCatalog } from '#domain/schedule.ts'
+import { planningHours, resolveSchedules } from '#domain/schedule.ts'
+import type { ScheduleCatalog, ResolvedSchedules } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { addDays, Interval, localDate, midnight, window } from '#domain/time.ts'
@@ -51,6 +51,7 @@ export const Placement = Schema.TaggedUnion({
     block: Interval,
     conflicts: Schema.Array(Conflict),
     startedNow: Schema.optionalKey(Schema.Literal(true)),
+    scheduleNames: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Keep this block in the next plan if it still fits. */
   Scheduled: { block: Interval },
@@ -146,11 +147,7 @@ interface Planner {
   readonly now: number
   readonly stabilityEnd: number
   readonly planningEnd: number
-  readonly scheduleFor: (a: Action) => {
-    windows: Span[]
-    names: string[]
-    minutes: number
-  }
+  readonly scheduleFor: ResolvedSchedules['scheduleFor']
   readonly length: (a: Action) => number
 }
 
@@ -215,30 +212,15 @@ const refreshPolicy = (input: PlanInput, rawNow: number) => {
   }
 }
 
-const makePlanner = (input: PlanInput): Planner => {
+export const resolveWeek = (input: PlanInput) =>
+  resolveSchedules(input.schedules, input.actions, planningDays(input.now))
+
+const makePlanner = (
+  input: PlanInput,
+  { scheduleFor }: ResolvedSchedules
+): Planner => {
   const rawNow = ms(input.now)
   const today = localDate(input.now)
-  const days = planningDays(input.now)
-  const cache = new Map<string, ReturnType<Planner['scheduleFor']>>()
-  const keys = new Map(
-    input.actions.map((a) => [a.id, scheduleKey(a.scheduleIds)])
-  )
-  const scheduleFor = (a: Action) => {
-    const key = keys.get(a.id) ?? scheduleKey(a.scheduleIds)
-    const existing = cache.get(key)
-    if (existing) {
-      return existing
-    }
-    const allowed = availability(input.schedules, a.scheduleIds)
-    const windows = days.flatMap(allowed.on).map(span)
-    const minutes = windows.reduce(
-      (total, w) => total + (w.end - w.start) / MINUTE,
-      0
-    )
-    const result = { windows, names: allowed.names, minutes }
-    cache.set(key, result)
-    return result
-  }
   const length = (a: Action) => {
     const { estimatedMinutes: e } = a
     // These pass on their deadline without reserving time of their own.
@@ -282,18 +264,33 @@ const markActive = (p: Planner, s: State) => {
     const b = span(block)
     if (b.start <= p.rawNow && p.rawNow < b.end) {
       const conflicts = activeConflicts(p, a, b)
-      s.result.set(a.id, { _tag: 'Active', block, conflicts })
+      s.result.set(a.id, {
+        _tag: 'Active',
+        block,
+        conflicts,
+        ...(conflicts.includes('outsideWindow')
+          ? { scheduleNames: p.scheduleFor(a).names }
+          : {}),
+      })
       s.finish.set(a.id, b.end)
       s.occupied.push(b)
     }
   }
 }
 
-const markHolds = (p: Planner, s: State) => {
+const markUnavailable = (p: Planner, s: State) => {
   for (const a of p.input.actions) {
-    const reason = s.result.has(a.id) ? undefined : holdReason(a)
+    if (s.result.has(a.id)) {
+      continue
+    }
+    const reason = holdReason(a)
     if (reason) {
       s.result.set(a.id, { _tag: 'Unplaceable', reason })
+    } else if (a.kind === 'action' && p.scheduleFor(a).conflict) {
+      s.result.set(a.id, {
+        _tag: 'Unplaceable',
+        reason: { _tag: 'ScheduleConflict', schedules: p.scheduleFor(a).names },
+      })
     }
   }
 }
@@ -396,12 +393,10 @@ const placementFor = (p: Prioritized, s: State, a: Action): Placement => {
   }
   const chosen = chooseSlot(p, s, a, floor)
   if (!chosen) {
-    const { windows, names } = p.scheduleFor(a)
-    const reason: Reason =
-      windows.length === 0
-        ? { _tag: 'ScheduleConflict', schedules: names }
-        : { _tag: 'NoSlot', schedules: names }
-    return { _tag: 'Unplaceable', reason }
+    return {
+      _tag: 'Unplaceable',
+      reason: { _tag: 'NoSlot', schedules: p.scheduleFor(a).names },
+    }
   }
   s.occupied.push(chosen)
   s.finish.set(a.id, chosen.end)
@@ -484,15 +479,18 @@ const placeWithReservations = (
   }
 }
 
-export const plan = (input: PlanInput): Map<ActionId, Placement> => {
-  const p = makePlanner(input)
+export const plan = (
+  input: PlanInput,
+  resolved = resolveWeek(input)
+): Map<ActionId, Placement> => {
+  const p = makePlanner(input, resolved)
   const fixed: State = {
     result: new Map(),
     finish: new Map(),
     occupied: input.busy.map(span),
   }
   markActive(p, fixed)
-  markHolds(p, fixed)
+  markUnavailable(p, fixed)
   const remaining = input.actions.filter((a) => !fixed.result.has(a.id))
   const cyclic = new Set(cycleIds(input.actions))
   // Active and held actions can break a cycle for placement.

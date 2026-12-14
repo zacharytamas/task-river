@@ -6,10 +6,10 @@ import {
   Placement,
   PLANNING_DAYS,
   plan,
-  planningDays,
+  resolveWeek,
 } from '#domain/plan.ts'
 import type { PlanInput } from '#domain/plan.ts'
-import { availability, scheduleKey } from '#domain/schedule.ts'
+import type { ResolvedSchedules } from '#domain/schedule.ts'
 import { ActionId } from '#domain/task.ts'
 import type { Action } from '#domain/task.ts'
 import { addDays, byStart, LocalDate, localDate } from '#domain/time.ts'
@@ -135,54 +135,55 @@ export const usableOpenings = (
 const windowPressure = (
   input: PlanInput,
   placements: Placements,
-  unmet: ReadonlySet<ActionId>
+  unmet: readonly ActionId[],
+  resolved: ResolvedSchedules
 ) => {
   const blocks = [...placements.values()]
     .map(blockOf)
     .filter((b) => b !== undefined)
   const occupied = [...input.busy, ...blocks].toSorted(byStart)
-  const groups = new Map([[scheduleKey([]), availability(input.schedules, [])]])
-  const needsRoom = new Set<string>()
-  for (const action of input.actions) {
-    const key = scheduleKey(action.scheduleIds)
-    if (!groups.has(key)) {
-      groups.set(key, availability(input.schedules, action.scheduleIds))
-    }
-    if (unmet.has(action.id)) {
-      needsRoom.add(key)
-    }
-  }
-  return planningDays(input.now)
-    .slice(0, STABILITY_DAYS)
-    .flatMap((day) =>
-      [...groups].flatMap(([key, group]): WindowPressure[] => {
-        const ranges = group
-          .on(day)
-          .filter((w) => ms(w.end) > ms(input.now))
-          .map((w) => ({ start: DateTime.max(input.now, w.start), end: w.end }))
-        if (ranges.length === 0) {
-          return []
-        }
-        const count = blocks.filter((b) =>
-          ranges.some((w) => ms(b.start) < ms(w.end) && ms(b.end) > ms(w.start))
-        ).length
-        const gaps = ranges
-          .flatMap((w) => usableOpenings(w, occupied))
-          .map((gap) => minutes(ms(gap.end) - ms(gap.start)))
-        const freeMinutes = gaps.reduce((a, b) => a + b, 0)
-        return [
-          {
-            day,
-            window: group.names.join(' and ') || 'Daytime',
-            freeMinutes,
-            largestMinutes: Math.max(0, ...gaps),
-            blocks: count,
-            tight:
-              (count > 0 || needsRoom.has(key)) && freeMinutes < TIGHT_MINUTES,
-          },
-        ]
-      })
+  const missing = new Set(unmet)
+  const needsRoom = new Set(
+    input.actions.filter((a) => missing.has(a.id)).map(resolved.scheduleFor)
+  )
+  return resolved.groups
+    .flatMap((group) =>
+      group.daily
+        .slice(0, STABILITY_DAYS)
+        .flatMap(({ day, ranges: allowed }): WindowPressure[] => {
+          const ranges = allowed
+            .filter((w) => ms(w.end) > ms(input.now))
+            .map((w) => ({
+              start: DateTime.max(input.now, w.start),
+              end: w.end,
+            }))
+          if (ranges.length === 0) {
+            return []
+          }
+          const count = blocks.filter((b) =>
+            ranges.some(
+              (w) => ms(b.start) < ms(w.end) && ms(b.end) > ms(w.start)
+            )
+          ).length
+          const gaps = ranges
+            .flatMap((w) => usableOpenings(w, occupied))
+            .map((gap) => minutes(ms(gap.end) - ms(gap.start)))
+          const freeMinutes = gaps.reduce((a, b) => a + b, 0)
+          return [
+            {
+              day,
+              window: group.label,
+              freeMinutes,
+              largestMinutes: Math.max(0, ...gaps),
+              blocks: count,
+              tight:
+                (count > 0 || needsRoom.has(group)) &&
+                freeMinutes < TIGHT_MINUTES,
+            },
+          ]
+        })
     )
+    .toSorted((a, b) => a.day.localeCompare(b.day))
 }
 
 const newBooking = (p: Placement) =>
@@ -222,8 +223,10 @@ const signalOf = (
 /** How much room the plan leaves, and what threatens it. */
 export const assess = (
   input: PlanInput,
-  base: Placements = plan(input)
+  placements?: Placements,
+  resolved = resolveWeek(input)
 ): Pressure => {
+  const base = placements ?? plan(input, resolved)
   const now = ms(input.now)
   const lastDay = addDays(localDate(input.now), PLANNING_DAYS - 1)
   const actions = new Map(input.actions.map((a) => [a.id, a]))
@@ -242,12 +245,12 @@ export const assess = (
       scheduleConflicts.push(id)
     }
   }
-  const windows = windowPressure(input, base, new Set(noSlot))
+  const windows = windowPressure(input, base, noSlot, resolved)
 
   const scenarioPlan = input.actions.some(
     (a) => a.estimatedMinutes._tag === 'Missing'
   )
-    ? plan({ ...input, defaultMinutes: SCENARIO_MINUTES })
+    ? plan({ ...input, defaultMinutes: SCENARIO_MINUTES }, resolved)
     : base
   const missed = new Set(misses.map((m) => m.id))
   const scenario = {
@@ -285,4 +288,10 @@ export const assess = (
     windows,
     scenario,
   }
+}
+
+export const planAndAssess = (input: PlanInput) => {
+  const resolved = resolveWeek(input)
+  const placements = plan(input, resolved)
+  return { placements, pressure: assess(input, placements, resolved) }
 }

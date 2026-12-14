@@ -1,5 +1,4 @@
-import { plan } from '#domain/plan.ts'
-import { assess } from '#domain/pressure.ts'
+import { planAndAssess } from '#domain/pressure.ts'
 import {
   backlog,
   competing,
@@ -19,7 +18,7 @@ const scenarios = {
 }
 const samples = 25
 for (const [name, input] of Object.entries(scenarios)) {
-  const run = () => assess(input, plan(input))
+  const run = () => planAndAssess(input).pressure
   const pressure = run()
   const times = Array.from({ length: samples }, () => {
     const start = performance.now()

@@ -232,6 +232,7 @@ export const makeLatest = Effect.fnUntraced(function* makeLatest(
           ...agenda,
           ...(early ? { releasedUntil: block.end } : {}),
           blocks: agenda.blocks.filter((b) => b.id !== id),
+          problems: [],
           signal: 'PENDING',
           headline: 'Waiting for an updated plan.',
         },

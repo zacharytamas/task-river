@@ -53,6 +53,30 @@ describe('whole-plan deadline repair', () => {
     })
   })
 
+  it.each([11, 12, 13])(
+    'preserves repair attempts with %i impossible schedule combinations',
+    (count) => {
+      const conflicts = Array.from({ length: count }, (_, i) =>
+        action(`conflict-${i}`, {
+          scheduleIds: ['morning', 'bedtime'],
+          minutes: 5,
+          effectiveDueDate: Option.some(at('2026-12-14T08:10')),
+        })
+      )
+      const input = {
+        ...fragmented,
+        actions: [...conflicts, ...fragmented.actions],
+      }
+      const placements = plan(input)
+      expect(show(placements.get(id('submit')))).toMatchObject({
+        block: '2026-12-14T08:50–09:00',
+      })
+      expect(assess(input, placements).misses.map((m) => m.id)).toStrictEqual(
+        conflicts.map((a) => a.id)
+      )
+    }
+  )
+
   it('reduces unavoidable lateness without hiding the miss', () => {
     const input = {
       ...competing,

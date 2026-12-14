@@ -1,17 +1,17 @@
 import { DateTime, Effect } from 'effect'
 
-import { DEFAULT_MINUTES, PLANNING_DAYS, plan } from '#domain/plan.ts'
-import { assess } from '#domain/pressure.ts'
+import { DEFAULT_MINUTES, PLANNING_DAYS } from '#domain/plan.ts'
+import { planAndAssess } from '#domain/pressure.ts'
 import type { ActionId, TaskOccurrence } from '#domain/task.ts'
 import { addDays, contains, localDate, midnight } from '#domain/time.ts'
 import type { Interval, LocalDate } from '#domain/time.ts'
-import { defaultSchedules } from '#schedule-config.ts'
+import { Schedules } from '#schedule-config.ts'
 import { Calendar } from '#services/calendar.ts'
-import { TaskSource } from '#services/tasks.ts'
+import { TaskSource, TaskReadError } from '#services/tasks.ts'
 
 /**
  * Reads tasks and events, then plans and assesses the week.
- * `savedBlocks` are the blocks the last plan committed to, so they hold still.
+ * After an early finish, prior bookings break ties without reserving future time.
  */
 export const readPlan = Effect.fn('readPlan')(function* readPlan(
   savedBlocks: ReadonlyMap<ActionId, Interval & TaskOccurrence>,
@@ -36,6 +36,14 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
     events = yield* readCalendar(day)
     now = yield* DateTime.now
   }
+  const schedules = yield* Schedules
+  if (
+    backlog.actions.some((a) => a.scheduleIds.some((id) => !schedules.has(id)))
+  ) {
+    return yield* new TaskReadError({
+      message: 'The task snapshot references an unknown schedule.',
+    })
+  }
   const timed = events.filter((e) => !e.isAllDay)
   const open = new Set(backlog.actions.map((task) => task.id))
   const retained = new Map<ActionId, Interval & TaskOccurrence>()
@@ -53,19 +61,17 @@ export const readPlan = Effect.fn('readPlan')(function* readPlan(
   const input = {
     now,
     actions: backlog.actions,
-    schedules: defaultSchedules,
+    schedules,
     busy: timed.map((e) => ({ start: e.start, end: e.end })),
     savedBlocks: retained,
     ...(released ? { releasedUntil: released } : {}),
     defaultMinutes: DEFAULT_MINUTES,
   }
-  const placements = plan(input)
   return {
     input,
     proofs: backlog.proofs,
     events: timed,
-    placements,
-    pressure: assess(input, placements),
+    ...planAndAssess(input),
   }
 })
 

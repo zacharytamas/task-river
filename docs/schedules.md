@@ -58,11 +58,13 @@ An unrelated tag adds no restriction. An unknown schedule ID or an unreadable co
 
 Keep deadline priority. When deadlines tie, give the more constrained task first choice. At 06:55, morning brushing and trimming nails each need five minutes. Brushing gets the last morning opening because trimming nails can still happen at 21:00. The planner compares the total minutes allowed by each combination over the planning week, before calendar events, task lengths, or existing bookings. Fewer minutes win. This rule orders candidates. It does not displace a valid reservation on an ordinary refresh.
 
-Use the same allowed times for new placements, future reservations, and deadline recovery. If a schedule changes, release a future reservation that no longer fits. Keep an active block in place and report the conflict.
+Task River checks the provider’s schedule IDs against the configured catalog before planning. It resolves each combination once for the week and uses the same windows for placement, deadline recovery, capacity, and the longer-estimate scenario. Tasks with conflicting schedules skip deadline recovery so they cannot use up repair attempts for other tasks. If a schedule changes, release a future reservation that no longer fits. Keep an active block in place and report the conflict.
 
 - **Conflicting schedules** means the assigned schedules have no time in common within the planning day. Name the schedules so the user can correct the assignment.
 - **No slot** means the schedules allow some time, but no uninterrupted opening fits within the planning horizon. A full calendar or a long task can cause this.
 - **Capacity** reports the planning day and each distinct combination of schedules in the backlog. It counts overlapping minutes once within each reported window. Two separate gaps contribute to total free time. Only the longest continuous gap determines the largest opening.
+
+The web agenda lists every scheduling problem, including active blocks outside their allowed hours, even when a missed deadline takes the headline. After completion, the list clears until a fresh plan arrives.
 
 ## Acceptance contract
 

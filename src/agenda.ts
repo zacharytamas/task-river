@@ -5,7 +5,7 @@ import { Signal } from '#domain/pressure.ts'
 import { ActionId, Selection, Proof } from '#domain/task.ts'
 import { byStart } from '#domain/time.ts'
 import type { ReadPlan } from '#read-plan.ts'
-import { headline } from '#report.ts'
+import { headline, reasonText } from '#report.ts'
 
 /** A commitment from Fastmail the plan works around. */
 export const AgendaEvent = Schema.Struct({
@@ -37,11 +37,27 @@ export const AgendaBlock = Schema.Struct({
 })
 export type AgendaBlock = typeof AgendaBlock.Type
 
+/** A task whose schedules leave it no time, or no longer allow the block in progress. */
+export const SchedulingProblem = Schema.Struct({
+  id: ActionId,
+  title: Schema.String,
+  reason: Schema.Literals(['ScheduleConflict', 'NoSlot', 'OutsideWindow']),
+  schedules: Schema.Array(Schema.String),
+})
+export type SchedulingProblem = typeof SchedulingProblem.Type
+
+export const problemText = ({ reason, schedules }: SchedulingProblem) =>
+  reason === 'OutsideWindow'
+    ? `in progress outside ${schedules.join(' and ') || 'planning hours'}`
+    : reasonText({ _tag: reason, schedules }, (id) => id)
+
 /** What the UI shows: the signal, the week's commitments, and the planned blocks. */
 export const Agenda = Schema.Struct({
   now: Schema.DateTimeUtc,
   signal: Schema.Union([Signal, Schema.Literal('PENDING')]),
   headline: Schema.String,
+  // Plans saved before schedules were configurable have none.
+  problems: Schema.optionalKey(Schema.Array(SchedulingProblem)),
   events: Schema.Array(AgendaEvent),
   blocks: Schema.Array(AgendaBlock),
 })
@@ -105,6 +121,20 @@ export const agenda = ({
         ]
       : []
   })
+  const problems = [...placements].flatMap(([id, p]): SchedulingProblem[] => {
+    if (p._tag === 'Active' && p.conflicts.includes('outsideWindow')) {
+      const schedules = p.scheduleNames ?? []
+      return [{ id, title: title(id), reason: 'OutsideWindow', schedules }]
+    }
+    if (
+      p._tag === 'Unplaceable' &&
+      (p.reason._tag === 'ScheduleConflict' || p.reason._tag === 'NoSlot')
+    ) {
+      const { _tag: reason, schedules } = p.reason
+      return [{ id, title: title(id), reason, schedules }]
+    }
+    return []
+  })
   return {
     now: input.now,
     signal: pressure.signal,
@@ -117,6 +147,7 @@ export const agenda = ({
       },
       title
     ),
+    problems,
     events: events
       .map(({ id, title: name, start, end }) => ({
         id,
