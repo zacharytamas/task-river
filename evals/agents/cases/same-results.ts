@@ -1,4 +1,10 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import type { Case } from '#evals/agents/case.ts'
@@ -24,6 +30,7 @@ export const compareWithOriginal = (repo: string) => {
     path.join(reference, 'probe.ts')
   )
   const failure = failureOf(repo, 'bun', 'src/reference/probe.ts')
+  rmSync(reference, { recursive: true })
   return { pass: failure === undefined, detail: failure ?? '' }
 }
 
