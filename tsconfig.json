@@ -22,5 +22,6 @@
       }
     ]
   },
-  "include": ["src", "tests", "playwright.config.ts"]
+  "include": ["src", "tests", "evals", "playwright.config.ts"],
+  "exclude": ["evals/agents/same-results.probe.ts"]
 }

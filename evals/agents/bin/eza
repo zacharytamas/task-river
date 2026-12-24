@@ -1,0 +1,7 @@
+#!/bin/sh
+# An `ls` alias for eza waits for names on stdin when it gets no path, so it prints nothing or hangs. Log those calls.
+for arg; do
+  case $arg in -*) ;; *) path=$arg ;; esac
+done
+[ -n "$path" ] || echo "ls $*" >> "$(dirname "$0")/../silent-ls.log"
+PATH=${PATH#*:} exec eza "$@"

@@ -7,12 +7,14 @@
     "#schedules.json": "./schedules.json",
     "#omnifocus-schedules.json": "./omnifocus-schedules.json",
     "#schedule-cases.json": "./docs/schedule-cases.json",
+    "#evals/*": "./evals/*",
     "#*.ts": "./src/*.ts",
     "#dist/server/index.js": "./dist/server/index.js"
   },
   "scripts": {
     "test": "vitest run",
     "test:browser": "bun run build && playwright test",
+    "eval:agents": "bun evals/agents/run.ts",
     "bench": "bun src/domain/benchmark.ts",
     "preview": "bun src/main.ts preview",
     "dev": "vite",
