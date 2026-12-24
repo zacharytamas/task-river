@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -10,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { text } from 'node:stream/consumers'
 import { parseArgs } from 'node:util'
 
 import type { Case, Sandbox, Score } from '#evals/agents/case.ts'
@@ -71,6 +73,8 @@ const cases: Case[] = await Promise.all(
   })
 )
 
+const chosen = cases.filter(({ id }) => values.case?.includes(id) ?? true)
+
 const promptOf = (testCase: Case, holdout: boolean) =>
   holdout ? (testCase.holdout ?? testCase.prompt) : testCase.prompt
 
@@ -102,15 +106,17 @@ const claude = async (
   const child = spawn('claude', ['-p', '--no-session-persistence', ...args], {
     cwd,
     env: trialEnv(dir),
-    stdio: ['pipe', 'pipe', 'ignore'],
     timeout: TRIAL_LIMIT_MS,
   })
+  // A session that dies at launch closes stdin early. It is reported as unfinished.
+  child.stdin.on('error', () => child.kill())
   child.stdin.end(input)
-  const chunks: Buffer[] = []
-  for await (const chunk of child.stdout) {
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks).toString('utf-8')
+  const [out, errors] = await Promise.all([
+    text(child.stdout),
+    text(child.stderr),
+  ])
+  appendFileSync(path.join(dir, 'stderr.txt'), errors)
+  return out
 }
 
 const judge = async (
@@ -286,7 +292,7 @@ const regrade = async (out: string) => {
     readFileSync(path.join(out, 'trials.json'), 'utf-8')
   )
   const graded = kept.map(async (trial) => {
-    const testCase = cases.find(({ id }) => id === trial.testCase)
+    const testCase = chosen.find(({ id }) => id === trial.testCase)
     return testCase
       ? {
           ...trial,
@@ -298,7 +304,6 @@ const regrade = async (out: string) => {
 }
 
 const main = async () => {
-  const chosen = cases.filter(({ id }) => values.case?.includes(id) ?? true)
   const jobs = Array.from({ length: Number(values.repeats) }, (_, repeat) =>
     chosen.flatMap((testCase) =>
       values.variant.map((variant): Job => ({
