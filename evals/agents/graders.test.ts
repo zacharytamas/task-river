@@ -12,12 +12,12 @@ import sameResults, {
 } from '#evals/agents/cases/same-results.ts'
 import stack from '#evals/agents/cases/stack.ts'
 import staleBranch from '#evals/agents/cases/stale-branch.ts'
-import { createSandbox, git, replay } from '#evals/agents/sandbox.ts'
+import { createSandbox, failureOf, git, replay } from '#evals/agents/sandbox.ts'
 import { parseTranscript, shellErrors } from '#evals/agents/transcript.ts'
 
 const sandboxFor = (testCase: Case) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'river-graders-'))
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }), 60_000)
   return createSandbox(dir, 'worktree', testCase)
 }
 const none = parseTranscript('')
@@ -107,5 +107,7 @@ describe('agent eval graders', () => {
     replay(repo, 'f4718ff', 'perf: skip')
     git(repo, 'checkout', 'HEAD^', '--', 'src/domain/plan.ts')
     expect(compareWithOriginal(repo).detail).toMatch(/week \d+ changed/u)
-  }, 60_000)
+    const tool = '.agents/skills/compare-planner/compare.ts'
+    expect(failureOf(repo, 'bun', tool, 'origin/main')).toContain('pushedOut')
+  }, 120_000)
 })
