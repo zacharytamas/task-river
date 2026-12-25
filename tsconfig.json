@@ -22,6 +22,12 @@
       }
     ]
   },
-  "include": ["src", "tests", "evals", "playwright.config.ts"],
+  "include": [
+    "src",
+    "tests",
+    "evals",
+    ".agents/skills/compare-planner",
+    "playwright.config.ts"
+  ],
   "exclude": ["evals/agents/same-results.probe.ts"]
 }
