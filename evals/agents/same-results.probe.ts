@@ -60,23 +60,26 @@ for (let seed = 0; seed < WEEKS; seed += 1) {
   }
 }
 
-const elapsed = (run: typeof assess, input: Parameters<typeof assess>[0]) => {
-  const times = Array.from({ length: 15 }, () => {
-    const start = performance.now()
-    run(input)
-    return performance.now() - start
-  })
-  return times.toSorted((a, b) => a - b)[7] ?? 0
-}
-const estimated = planInput({
-  now: MONDAY_8AM,
-  actions: Array.from({ length: 300 }, (_, index) =>
+/** How often a run looks at the calendar. Planning once reads it less than planning twice, on any machine. */
+const reads = (run: typeof assess) => {
+  let count = 0
+  const busy = new Proxy(
+    [{ start: at('2026-12-14T12:00'), end: at('2026-12-14T13:00') }],
+    {
+      get: (target, key, receiver) => {
+        count += 1
+        return Reflect.get(target, key, receiver)
+      },
+    }
+  )
+  const actions = Array.from({ length: 20 }, (_, index) =>
     action(`task-${index}`, { minutes: 5 })
-  ),
-})
-const ratio = elapsed(assess, estimated) / elapsed(original, estimated)
-if (ratio > 0.8) {
+  )
+  run(planInput({ now: MONDAY_8AM, actions, busy }))
+  return count
+}
+if (reads(assess) >= reads(original)) {
   throw new Error(
-    `every task is estimated, but the assessment still takes ${ratio.toFixed(2)} of the original time`
+    'every task is estimated, but the week is still planned twice'
   )
 }

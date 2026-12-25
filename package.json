@@ -12,7 +12,8 @@
     "#dist/server/index.js": "./dist/server/index.js"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude 'evals/**'",
+    "test:evals": "vitest run evals --testTimeout 300000 --hookTimeout 300000",
     "test:browser": "bun run build && playwright test",
     "eval:agents": "bun evals/agents/run.ts",
     "bench": "bun src/domain/benchmark.ts",

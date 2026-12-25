@@ -35,10 +35,10 @@ There is no copy to keep in step. The files you edit are the files the `worktree
 
 Add a file to `cases/`. It needs an `id`, the `evidence`, a `prompt` that reads like a normal request, and `checks` or a `judge` rubric. Start from an older `commit` when the mistake needs older code. Check that it fails on `base` before you try to fix it, and read a few transcripts: a case can pass or fail for a reason you did not intend.
 
-`bun run test` checks the graders without starting a session.
+`bun run test:evals` checks the sandbox and graders without starting a session. `bun run test` leaves it out, because it clones the repository several times.
 
 ## Limits
 
-- Sessions run as you, without permission prompts. They have no GitHub or SSH access and push only to a local folder, but nothing else on this Mac is walled off.
+- Sessions run as you, without permission prompts. They have no GitHub or SSH access and push only to a local folder, but nothing else on this Mac is walled off. Some sessions tried to reach the live Task River server and Executor to answer a question.
 - The system prompt is Claude Code's own plus `system-prompt.md`. T3 Code adds more to a real session, and its tools are absent.
 - Run folders hold full transcripts, which can include your private global instructions. They live in `$TMPDIR/river-work`. Do not commit them.
