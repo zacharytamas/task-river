@@ -48,11 +48,14 @@ export const parseTranscript = (text: string): Transcript => {
     }
   }
   let result
+  const replies: string[] = []
   let weeklyUse: number | undefined
   for (const line of text.split('\n')) {
     const event = parseLine(line)
     if (event?.type === 'result') {
       result = event
+      // A session replies again when a background task ends. The owner sees every reply.
+      replies.push(event.result ?? '')
     }
     weeklyUse = weeklyUseOf(event) ?? weeklyUse
     const content = event?.message?.content
@@ -62,7 +65,7 @@ export const parseTranscript = (text: string): Transcript => {
   }
   return {
     calls,
-    final: result?.result ?? '',
+    final: replies.join('\n\n'),
     finished: result?.is_error === false,
     seconds: Math.round((result?.duration_ms ?? 0) / 1000),
     outputTokens: result?.usage?.output_tokens ?? 0,
