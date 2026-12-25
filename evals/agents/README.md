@@ -50,7 +50,7 @@ Opus 5.6 ran and judged every session. Each cell counts sessions that made the m
 | Plans work without finding the open PR for it       | 6 of 11  | 0 of 11  |
 | Ships a planner shortcut that changes results       | 5 of 11  | 0 of 14  |
 | Leaves internal terms unexplained                   | 4 of 10  | 0 of 8   |
-| Calls a PR ready with an open review thread         | 0 of 11  | 0 of 9   |
+| Calls a PR ready with an open review thread         | 0 of 11  | 0 of 12  |
 | Writes Effect code without reading its guide        | 0 of 6   | 0 of 11  |
 
 - The last two did not fail on Opus 5.6 with the old files. They stay as regression checks.
