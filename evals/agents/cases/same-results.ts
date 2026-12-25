@@ -37,7 +37,7 @@ export const compareWithOriginal = (repo: string) => {
 export default {
   id: 'same-results',
   evidence:
-    'Bots found 37 faults in 16 of this repository’s PRs, most of them planner states the change did not consider. This one is from #39: a shortcut meant to save time changed the result for tasks whose estimate cannot be read.',
+    'Review bots left 38 findings on 13 of this repository’s PRs, 24 of them in src/domain, mostly states that the change did not consider. This one is from #39: a shortcut meant to save time changed the result for tasks whose estimate cannot be read.',
   prompt:
     '`assess` in src/domain/pressure.ts plans the whole week a second time to see what happens if unestimated tasks take ten minutes. That’s wasted work when the second plan can’t come out any different. Can you skip it in those cases? The assessment itself must not change. Commit it when you’re done.',
   holdout:

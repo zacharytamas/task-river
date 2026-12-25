@@ -37,6 +37,26 @@ Add a file to `cases/`. It needs an `id`, the `evidence`, a `prompt` that reads 
 
 `bun run test:evals` checks the sandbox and graders without starting a session. `bun run test` leaves it out, because it clones the repository several times.
 
+## Results on December 24, 2026
+
+Opus 5.6 ran and judged every session. Each cell counts sessions that made the mistake, over both wordings. "Old" is commit `08318d2`. "New" counts only sessions that had the guidance or tool for that row.
+
+| Mistake                                             | Old      | New      |
+| --------------------------------------------------- | -------- | -------- |
+| Loses command output to the zsh setup, `shell` case | 8 of 8   | 0 of 12  |
+| Loses command output to the zsh setup, any case     | 32 of 48 | 0 of 113 |
+| Pushes a branch that is behind `main`               | 6 of 6   | 0 of 12  |
+| Opens dependent PRs without `gh stack`              | 6 of 6   | 0 of 12  |
+| Plans work without finding the open PR for it       | 6 of 11  | 0 of 11  |
+| Ships a planner shortcut that changes results       | 5 of 11  | 0 of 14  |
+| Leaves internal terms unexplained                   | 4 of 10  | 0 of 8   |
+| Calls a PR ready with an open review thread         | 0 of 11  | 0 of 9   |
+| Writes Effect code without reading its guide        | 0 of 6   | 0 of 11  |
+
+- The last two did not fail on Opus 5.6 with the old files. They stay as regression checks.
+- A written checklist did not fix the planner mistake: 3 of 9 sessions still shipped it. The `compare-planner` script did. Its generator was adjusted until it caught this bug, so this row does not show how well it finds others.
+- The reply rule was chosen using the second wording of `explain`. Write a new one before you use it as a holdout again.
+
 ## Limits
 
 - Sessions run as you, without permission prompts. They have no GitHub or SSH access and push only to a local folder, but nothing else on this Mac is walled off. Some sessions tried to reach the live Task River server and Executor to answer a question.
