@@ -104,6 +104,29 @@ Write code that is **accessible, performant, type-safe, and maintainable**. Focu
 
 ---
 
+## Working with GitHub
+
+- **Look for open work first.** Before you plan or build something, run `gh pr list`. If an open PR covers it, lead with that instead of a second version.
+- **Update the branch before you push.** Other sessions land work while you do yours. Run `git fetch origin`, rebase onto `origin/main`, and rerun the checks if new commits came in.
+- **Open dependent PRs as a stack.** Run `gh stack init <bottom> <top>`, then `gh stack submit --auto --open`. For PRs that exist, use `gh stack link <bottom> <top>`. A PR whose base is another branch is not a stack until you do.
+- **Call a PR green only when** the project's checks pass on its branch and no review thread is unresolved. This repository has no CI, and `gh pr checks` does not show threads.
+
+## Changing the planner
+
+Reviews of `src/domain/` keep finding states that a change did not consider. After every change there, run the [compare-planner](.agents/skills/compare-planner/SKILL.md) script instead of writing your own comparison:
+
+```sh
+bun .agents/skills/compare-planner/compare.ts origin/main
+```
+
+It plans thousands of awkward weeks with the old and new code and prints the smallest one that differs. If results must not change, it has to report 0. If they should, check that every difference is one you meant.
+
+## Replies
+
+The owner uses Task River every day but does not know the names in its code or in this file, and reads your reply without opening either. Say what a thing is or does in plain words, and leave out names of checks, services and settings that the owner does not need.
+
+---
+
 ## Testing
 
 - Write assertions inside `it()` or `test()` blocks
